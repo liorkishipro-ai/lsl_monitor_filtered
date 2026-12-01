@@ -19,6 +19,8 @@ recordings/
 !json/experiment_monitor.json
 !json/experiment_monitor.monitor.json
 !json/experiment_monitor_full.json
+!json/emotions-monitor.monitor.json
+!json/emotions-monitor-together.monitor.json
 
 
 *.log

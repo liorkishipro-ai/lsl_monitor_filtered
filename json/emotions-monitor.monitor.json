@@ -1,0 +1,581 @@
+{
+  "$schema": "../schemas/lsl-monitor.schema.json",
+  "window": {
+    "title": "emotions-monitor",
+    "history_seconds": 12.0,
+    "refresh_hz": 20,
+    "columns": 5,
+    "inactive_after_seconds": 2,
+    "max_points_per_channel": 100000
+  },
+  "streams": [
+    {
+      "id": "video_frames_2",
+      "match": {
+        "name_regex": "^Video_Frames_D\\d{2}P\\d{2}$",
+        "type": "videostream",
+        "hostname": "ChenB-YHLab"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.8399,
+            "y": 0.1477,
+            "width": 0.1601,
+            "height": 0.1618
+          }
+        }
+      ]
+    },
+    {
+      "id": "video_frames_1",
+      "match": {
+        "name_regex": "^Video_Frames_D\\d{2}P\\d{2}$",
+        "type": "videostream",
+        "hostname": "Lab006_New"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.8399,
+            "y": 0.0,
+            "width": 0.1601,
+            "height": 0.1571
+          }
+        }
+      ]
+    },
+    {
+      "id": "experiment_markers_1",
+      "match": {
+        "name_regex": "^ExperimentMarkers_D\\d{2}P\\d{2}$",
+        "type": "Markers",
+        "hostname": "Lab006_New"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "markers",
+          "title": "Marker roll",
+          "channels": [
+            0
+          ],
+          "layout": {
+            "x": 0.5457,
+            "y": 0.8159,
+            "width": 0.1749,
+            "height": 0.1841
+          }
+        }
+      ]
+    },
+    {
+      "id": "EMG_2",
+      "match": {
+        "name": "XtrodesEMG",
+        "type": "EMG",
+        "hostname": "ChenB-YHLab"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        },
+        {
+          "index": 3,
+          "label": "Channel 4",
+          "color": "#facc15"
+        },
+        {
+          "index": 4,
+          "label": "Channel 5",
+          "color": "#c084fc"
+        },
+        {
+          "index": 5,
+          "label": "Channel 6",
+          "color": "#fb923c"
+        },
+        {
+          "index": 6,
+          "label": "Channel 7",
+          "color": "#5eead4"
+        },
+        {
+          "index": 7,
+          "label": "Channel 8",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 8,
+          "label": "Channel 9",
+          "color": "#f472b6"
+        },
+        {
+          "index": 9,
+          "label": "Channel 10",
+          "color": "#facc15"
+        },
+        {
+          "index": 10,
+          "label": "Channel 11",
+          "color": "#c084fc"
+        },
+        {
+          "index": 11,
+          "label": "Channel 12",
+          "color": "#fb923c"
+        },
+        {
+          "index": 12,
+          "label": "Channel 13",
+          "color": "#5eead4"
+        },
+        {
+          "index": 13,
+          "label": "Channel 14",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 14,
+          "label": "Channel 15",
+          "color": "#f472b6"
+        },
+        {
+          "index": 15,
+          "label": "Channel 16",
+          "color": "#facc15"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.5413,
+            "y": 0.1454,
+            "width": 0.1636,
+            "height": 0.1618
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.0,
+            "y": 0.492,
+            "width": 0.5527,
+            "height": 0.508
+          },
+          "filtered": true
+        },
+        {
+          "type": "psd",
+          "title": "Power spectrum",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "fft_size": 1024,
+          "layout": {
+            "x": 0.718,
+            "y": 0.8136,
+            "width": 0.282,
+            "height": 0.1864
+          },
+          "filtered": false
+        }
+      ],
+      "filter": {
+        "notch_hz": [
+          50,
+          100,
+          150,
+          200
+        ],
+        "bandpass_hz": [
+          25,
+          249
+        ]
+      }
+    },
+    {
+      "id": "EMG_1",
+      "match": {
+        "name": "XtrodesEMG_Lab006_New",
+        "type": "EMG",
+        "hostname": "Lab006_New"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        },
+        {
+          "index": 3,
+          "label": "Channel 4",
+          "color": "#facc15"
+        },
+        {
+          "index": 4,
+          "label": "Channel 5",
+          "color": "#c084fc"
+        },
+        {
+          "index": 5,
+          "label": "Channel 6",
+          "color": "#fb923c"
+        },
+        {
+          "index": 6,
+          "label": "Channel 7",
+          "color": "#5eead4"
+        },
+        {
+          "index": 7,
+          "label": "Channel 8",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 8,
+          "label": "Channel 9",
+          "color": "#f472b6"
+        },
+        {
+          "index": 9,
+          "label": "Channel 10",
+          "color": "#facc15"
+        },
+        {
+          "index": 10,
+          "label": "Channel 11",
+          "color": "#c084fc"
+        },
+        {
+          "index": 11,
+          "label": "Channel 12",
+          "color": "#fb923c"
+        },
+        {
+          "index": 12,
+          "label": "Channel 13",
+          "color": "#5eead4"
+        },
+        {
+          "index": 13,
+          "label": "Channel 14",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 14,
+          "label": "Channel 15",
+          "color": "#f472b6"
+        },
+        {
+          "index": 15,
+          "label": "Channel 16",
+          "color": "#facc15"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.5422,
+            "y": 0.0,
+            "width": 0.1636,
+            "height": 0.1571
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.0,
+            "y": 0.0,
+            "width": 0.5492,
+            "height": 0.5006
+          },
+          "filtered": true
+        },
+        {
+          "type": "psd",
+          "title": "Power spectrum",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "fft_size": 1024,
+          "layout": {
+            "x": 0.7163,
+            "y": 0.6249,
+            "width": 0.2837,
+            "height": 0.2005
+          },
+          "filtered": false
+        }
+      ],
+      "filter": {
+        "notch_hz": [
+          50,
+          100,
+          150,
+          200
+        ],
+        "bandpass_hz": [
+          25,
+          249
+        ]
+      }
+    },
+    {
+      "id": "IMU_1",
+      "match": {
+        "name": "XtrodesIMU_Lab006_New",
+        "type": "IMU",
+        "hostname": "Lab006_New"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.6997,
+            "y": 0.0,
+            "width": 0.1636,
+            "height": 0.1583
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.5422,
+            "y": 0.2931,
+            "width": 0.4578,
+            "height": 0.1817
+          }
+        }
+      ]
+    },
+    {
+      "id": "IMU_2",
+      "match": {
+        "name": "XtrodesIMU",
+        "type": "IMU",
+        "hostname": "ChenB-YHLab"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.6963,
+            "y": 0.1465,
+            "width": 0.1636,
+            "height": 0.1618
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.5431,
+            "y": 0.4596,
+            "width": 0.4569,
+            "height": 0.1758
+          }
+        }
+      ]
+    },
+    {
+      "id": "experiment_markers_2",
+      "match": {
+        "name_regex": "^ExperimentMarkers_D\\d{2}P\\d{2}$",
+        "type": "Markers",
+        "hostname": "ChenB-YHLab"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "markers",
+          "title": "Marker roll",
+          "channels": [
+            0
+          ],
+          "layout": {
+            "x": 0.5448,
+            "y": 0.6272,
+            "width": 0.1784,
+            "height": 0.1981
+          }
+        }
+      ]
+    }
+  ]
+}
