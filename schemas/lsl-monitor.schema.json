@@ -212,6 +212,10 @@
           "default": true,
           "description": "Show the green/red stream-activity dot in this panel's title row."
         },
+        "filtered": {
+          "type": "boolean",
+          "description": "Draw the stream's filtered samples. Defaults to true, except psd and spectrogram panels, which show raw samples unless set. Ignored when the stream has no filter."
+        },
         "alignment": {
           "enum": ["stacked", "overlay"],
           "default": "stacked"
@@ -346,6 +350,54 @@
           "items": {
             "$ref": "#/$defs/view"
           }
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        }
+      }
+    },
+    "filter": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Causal IIR filter applied to every selected channel as samples arrive. Panels choose raw or filtered samples with their `filtered` flag.",
+      "properties": {
+        "notch_hz": {
+          "type": "array",
+          "description": "Notch centre frequencies in Hz, for example mains and its harmonics.",
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "notch_q": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 30,
+          "description": "Quality factor of every notch; the -3 dB width is the centre frequency divided by Q."
+        },
+        "bandpass_hz": {
+          "type": "array",
+          "description": "Butterworth band-pass edges [low, high] in Hz. Both must be below half the sampling rate.",
+          "prefixItems": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "bandpass_order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 4,
+          "description": "Butterworth order of the band-pass prototype."
         }
       }
     }

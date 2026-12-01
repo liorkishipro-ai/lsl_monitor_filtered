@@ -10,7 +10,10 @@ from collections.abc import Callable
 from difflib import SequenceMatcher
 from typing import Any
 
+import numpy as np
+
 from lsl_monitor.config import ConfigError, StreamConfig, resolve_channel_indices
+from lsl_monitor.filters import StreamFilter, design_sos
 from lsl_monitor.model import StreamBuffer, StreamSnapshot
 
 logger = logging.getLogger(__name__)
@@ -219,6 +222,7 @@ class LSLStreamWorker:
             else max(MIN_STALL_SECONDS, 3.0 * inactive_after)
         )
         self._nominal_srate = 0.0
+        self._filter: StreamFilter | None = None
         self._last_status: tuple[bool, str] | None = None
         self._pylsl = pylsl_module
         self._stop = threading.Event()
@@ -370,10 +374,29 @@ class LSLStreamWorker:
             )
             self._nominal_srate = nominal_srate
             self.display_name = full_stream_name(full_info)
+            filter_problem = self._build_filter(nominal_srate, len(indices))
             self.buffer.reset_channels(
-                labels, colors, nominal_srate, capacity, keep_data_if_unchanged=True
+                labels,
+                colors,
+                nominal_srate,
+                capacity,
+                keep_data_if_unchanged=True,
+                filtered=self._filter is not None,
             )
-            self._set_status(True, f"Connected to {self.display_name}")
+            if filter_problem:
+                # Raw samples stay visible: a wrong filter must not blank the panel.
+                self._set_status(
+                    True,
+                    f"Connected to {self.display_name} · FILTER OFF: {filter_problem}",
+                    logging.WARNING,
+                )
+            elif self._filter is not None and self.config.filter is not None:
+                self._set_status(
+                    True,
+                    f"Connected to {self.display_name} · filter: {self.config.filter.describe()}",
+                )
+            else:
+                self._set_status(True, f"Connected to {self.display_name}")
             logger.info(
                 "[%s] uid=%s source_id=%r %d ch @ %g Hz",
                 self.config.id,
@@ -389,6 +412,21 @@ class LSLStreamWorker:
             except Exception:
                 pass
             raise
+
+    def _build_filter(self, sample_rate: float, channel_count: int) -> str | None:
+        """Prepare a fresh filter for a new connection; return why it is off, if so."""
+
+        self._filter = None
+        if self.config.filter is None:
+            return None
+        if self._markers:
+            return "marker streams cannot be filtered"
+        try:
+            sos = design_sos(self.config.filter, sample_rate)
+        except ConfigError as error:
+            return str(error)
+        self._filter = StreamFilter(sos, channel_count)
+        return None
 
     def _run(self) -> None:
         inlet = None
@@ -440,7 +478,12 @@ class LSLStreamWorker:
                             [sample[index] for index in self._raw_indices]
                             for sample in chunk
                         ]
-                        self.buffer.append(selected, corrected)
+                        filtered = None
+                        if self._filter is not None:
+                            filtered = self._filter.process(
+                                np.asarray(selected, dtype=float)
+                            ).tolist()
+                        self.buffer.append(selected, corrected, filtered)
                 elif (
                     self._nominal_srate > 0
                     and not self._markers

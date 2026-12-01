@@ -56,6 +56,40 @@ COLORMAPS = ("viridis", "magma", "inferno", "plasma", "cividis", "turbo")
 #: Seconds of history each audio level meter integrates over.
 DEFAULT_LEVEL_SECONDS = 0.4
 
+#: Panel types that show raw samples unless their view sets `filtered`.
+RAW_BY_DEFAULT_VIEWS = ("psd", "spectrogram")
+
+#: Notch quality factor used when a filter does not name one.
+DEFAULT_NOTCH_Q = 30.0
+
+#: Butterworth band-pass order used when a filter does not name one.
+DEFAULT_BANDPASS_ORDER = 4
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    """Causal notch and band-pass filtering applied to a stream's channels."""
+
+    notch_hz: tuple[float, ...] = ()
+    notch_q: float = DEFAULT_NOTCH_Q
+    bandpass_hz: tuple[float, float] | None = None
+    bandpass_order: int = DEFAULT_BANDPASS_ORDER
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.notch_hz and self.bandpass_hz is None
+
+    def describe(self) -> str:
+        """Return a short human-readable summary for status messages."""
+
+        parts = []
+        if self.notch_hz:
+            parts.append("notch " + "/".join(f"{value:g}" for value in self.notch_hz) + " Hz")
+        if self.bandpass_hz is not None:
+            low, high = self.bandpass_hz
+            parts.append(f"band-pass {low:g}-{high:g} Hz")
+        return ", ".join(parts) or "none"
+
 
 @dataclass(frozen=True)
 class ViewConfig:
@@ -82,7 +116,16 @@ class ViewConfig:
     audio_gain: float = 1.0
     audio_muted: bool = True
     level_seconds: float = DEFAULT_LEVEL_SECONDS
+    filtered: bool | None = None
     layout: PanelLayoutConfig | None = None
+
+    @property
+    def shows_filtered(self) -> bool:
+        """Whether this panel draws filtered samples when its stream has a filter."""
+
+        if self.filtered is not None:
+            return self.filtered
+        return self.type not in RAW_BY_DEFAULT_VIEWS
 
     def marker_window(self, history_seconds: float) -> float:
         """Return the marker roll length, falling back to the trace history."""
@@ -108,6 +151,7 @@ class StreamConfig:
     match: dict[str, str]
     channels: tuple[ChannelConfig, ...]
     views: tuple[ViewConfig, ...]
+    filter: FilterConfig | None = None
 
     def sample_seconds(self, history_seconds: float) -> float:
         """Return the longest sample history any of this stream's panels reads.
@@ -254,6 +298,9 @@ def monitor_config_from_document(
                     level_seconds=float(
                         item.get("level_seconds", DEFAULT_LEVEL_SECONDS)
                     ),
+                    filtered=(
+                        bool(item["filtered"]) if item.get("filtered") is not None else None
+                    ),
                     layout=PanelLayoutConfig(**layout) if layout else None,
                 )
             )
@@ -263,6 +310,7 @@ def monitor_config_from_document(
                 match=dict(stream_data["match"]),
                 channels=channels,
                 views=tuple(views),
+                filter=_filter_config(stream_data["id"], stream_data.get("filter")),
             )
         )
     identifiers = [stream.id for stream in streams]
@@ -293,6 +341,23 @@ def monitor_config_from_document(
                     "layout must remain within the window"
                 )
     return MonitorConfig(window=window, streams=tuple(streams), source_path=source_path)
+
+
+def _filter_config(stream_id: str, data: dict[str, Any] | None) -> FilterConfig | None:
+    """Normalize a stream's `filter` block; an empty block means no filter."""
+
+    if data is None:
+        return None
+    bandpass = data.get("bandpass_hz")
+    config = FilterConfig(
+        notch_hz=tuple(float(value) for value in data.get("notch_hz", ())),
+        notch_q=float(data.get("notch_q", DEFAULT_NOTCH_Q)),
+        bandpass_hz=(float(bandpass[0]), float(bandpass[1])) if bandpass else None,
+        bandpass_order=int(data.get("bandpass_order", DEFAULT_BANDPASS_ORDER)),
+    )
+    if config.bandpass_hz is not None and config.bandpass_hz[1] <= config.bandpass_hz[0]:
+        raise ConfigError(f"{stream_id} filter: bandpass_hz upper edge must exceed lower edge")
+    return None if config.is_empty else config
 
 
 def resolve_channel_indices(

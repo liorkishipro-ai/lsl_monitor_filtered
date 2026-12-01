@@ -1614,10 +1614,14 @@ class DesignerWindow(QtWidgets.QMainWindow):
             return
         view_type = self.view_type_combo.currentText()
         layout = view.get("layout")
+        # The designer has no control for `filtered`, so keep a hand-set value.
+        filtered = view.get("filtered")
         view.clear()
         view["type"] = view_type
         if layout is not None:
             view["layout"] = layout
+        if filtered is not None:
+            view["filtered"] = filtered
         title = self.view_title_edit.text().strip()
         if title:
             view["title"] = title

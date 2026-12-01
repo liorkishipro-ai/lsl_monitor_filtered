@@ -1,3 +1,31 @@
+## 2026-12-01 - Filter EMG channels
+
+### Request
+Add 50/100/150/200 Hz notch and 25-249 Hz band-pass filtering to the EMG channels, keeping the spectral view raw.
+
+### Changes
+- New stream-level `filter` block (`notch_hz`, `notch_q`, `bandpass_hz`, `bandpass_order`) and view-level `filtered` flag, in the schema, `config.py`, and the README.
+- `src/lsl_monitor/filters.py`: one SOS cascade (scipy `iirnotch` per notch plus a Butterworth band-pass) designed at connect time from the nominal rate. `StreamFilter` keeps state across chunks, starts settled on the first sample (no DC-offset transient), and holds the last finite value across NaN samples so a gap does not poison later output.
+- The worker filters the selected channels as they arrive. The buffer stores raw and filtered copies. `MonitorWindow` hands each panel one or the other; `psd` and `spectrogram` default to raw.
+- A filter that cannot be built (frequency at or above Nyquist, irregular rate, marker stream) leaves raw samples visible and shows `FILTER OFF: <reason>` in the stream status.
+- The designer keeps a hand-set `filtered` flag when a view is edited.
+- New dependency: `scipy`.
+- Local, gitignored `json/emotions-monitor.monitor.json`: filter added to EMG_1 and EMG_2, traces `filtered: true`, psd `filtered: false`.
+
+### Validation
+- `python -m pytest -q --basetemp .pytest_tmp`: 104 passed (13 new in `tests/test_filters.py`). The NaN and designer tests were seen failing with their fixes removed.
+- `ruff check` on the changed files passes.
+- `lsl-monitor json/emotions-monitor.monitor.json --validate`: valid, 8 streams.
+- Live pylsl check at 500 Hz × 16 ch, signal 3000 DC + 100 at 50 Hz + 10 at 80 Hz: filtered output has mean 0.0, 50 Hz 0.00, 80 Hz 9.95. Raw is unchanged.
+
+### Limitations or unresolved issues
+- The filter is causal, so filtered traces carry the IIR phase delay. Zero-phase filtering is not possible on live data without delaying the display.
+- The EMG nominal rate of 500 Hz is inferred from the 249 Hz edge and not yet confirmed on the lab outlets. The connect log line reports it.
+- The designer preview draws unfiltered mock data and has no control for `filter`/`filtered`. Both are edited in the JSON.
+
+### Fallbacks
+- None.
+
 ## 2026-12-01 - Keep remote EMG streams connected
 
 ### Request

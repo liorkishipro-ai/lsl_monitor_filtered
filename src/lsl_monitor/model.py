@@ -36,6 +36,8 @@ class StreamSnapshot:
     last_sample_lsl_time: float | None
     now_lsl_time: float
     markers: tuple[MarkerEvent, ...] = ()
+    #: Filtered copy of `samples`, or `None` when the stream is not filtered.
+    filtered_samples: np.ndarray | None = None
 
     @property
     def age_seconds(self) -> float | None:
@@ -69,6 +71,7 @@ class StreamBuffer:
         self._lock = RLock()
         self._timestamps: deque[float] = deque(maxlen=max_points)
         self._channels = [deque(maxlen=max_points) for _ in range(channel_count)]
+        self._filtered: list[deque[float]] | None = None
         self._connected = False
         self._message = "Waiting for stream"
         self._labels = tuple(f"Ch{index}" for index in range(channel_count))
@@ -85,12 +88,14 @@ class StreamBuffer:
         max_points: int,
         *,
         keep_data_if_unchanged: bool = False,
+        filtered: bool = False,
     ) -> None:
         """Reset data after a new connection and apply resolved channel metadata.
 
         With `keep_data_if_unchanged`, a reconnection that resolves exactly the
         same channel layout keeps the samples already shown, so a brief network
-        drop does not blank every panel of the stream.
+        drop does not blank every panel of the stream. `filtered` keeps a
+        second, filtered copy of every channel.
         """
 
         with self._lock:
@@ -101,10 +106,12 @@ class StreamBuffer:
                 and self._nominal_srate == nominal_srate
                 and self._timestamps.maxlen == max_points
                 and len(self._channels) == len(labels)
+                and (self._filtered is not None) == filtered
             ):
                 return
             self._timestamps = deque(maxlen=max_points)
             self._channels = [deque(maxlen=max_points) for _ in labels]
+            self._filtered = [deque(maxlen=max_points) for _ in labels] if filtered else None
             self._labels = tuple(labels)
             self._colors = tuple(colors)
             self._nominal_srate = nominal_srate
@@ -116,16 +123,36 @@ class StreamBuffer:
             self._connected = connected
             self._message = message
 
-    def append(self, samples: list[list[float]], timestamps: list[float]) -> None:
-        """Append selected samples, discarding malformed rows safely."""
+    def append(
+        self,
+        samples: list[list[float]],
+        timestamps: list[float],
+        filtered: list[list[float]] | None = None,
+    ) -> None:
+        """Append selected samples, discarding malformed rows safely.
+
+        `filtered` holds the filtered rows matching `samples` one to one. The
+        filtered arrays are only written when the buffer was reset for them.
+        """
 
         with self._lock:
-            for sample, timestamp in zip(samples, timestamps, strict=False):
+            store_filtered = self._filtered is not None and filtered is not None
+            for row, (sample, timestamp) in enumerate(zip(samples, timestamps, strict=False)):
                 if len(sample) != len(self._channels):
                     continue
                 self._timestamps.append(float(timestamp))
                 for channel, value in zip(self._channels, sample, strict=True):
                     channel.append(float(value))
+                if self._filtered is not None:
+                    # Keep the filtered arrays aligned even if a row has no
+                    # filtered counterpart.
+                    values = (
+                        filtered[row]
+                        if store_filtered and row < len(filtered)
+                        else [float("nan")] * len(self._filtered)
+                    )
+                    for channel, value in zip(self._filtered, values, strict=True):
+                        channel.append(float(value))
                 self._last_sample_lsl_time = float(timestamp)
 
     def append_markers(self, entries: list[list[str]], timestamps: list[float]) -> None:
@@ -153,10 +180,8 @@ class StreamBuffer:
         with self._lock:
             last = self._last_sample_lsl_time
             active = self._connected and last is not None and now_lsl_time - last <= inactive_after
-            if self._channels and self._timestamps:
-                samples = np.asarray([list(channel) for channel in self._channels], dtype=float)
-            else:
-                samples = np.empty((len(self._channels), 0), dtype=float)
+            samples = self._as_array(self._channels)
+            filtered = self._as_array(self._filtered) if self._filtered is not None else None
             return StreamSnapshot(
                 stream_id=self.stream_id,
                 connected=self._connected,
@@ -170,5 +195,11 @@ class StreamBuffer:
                 last_sample_lsl_time=last,
                 now_lsl_time=now_lsl_time,
                 markers=tuple(self._markers),
+                filtered_samples=filtered,
             )
+
+    def _as_array(self, channels: list[deque[float]]) -> np.ndarray:
+        if channels and self._timestamps:
+            return np.asarray([list(channel) for channel in channels], dtype=float)
+        return np.empty((len(channels), 0), dtype=float)
 

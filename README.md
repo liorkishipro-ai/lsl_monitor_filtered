@@ -226,7 +226,7 @@ time-corrected sample timestamp, not wall-clock arrival time.
 
 ### `streams[]`
 
-Each stream requires `id`, `match`, `channels`, and `views`.
+Each stream requires `id`, `match`, `channels`, and `views`; `filter` is optional.
 
 - **`id`** — an internal dashboard identifier shown in every panel header. It
   must be unique within the file and must start with a letter, but it does not
@@ -249,6 +249,27 @@ Each stream requires `id`, `match`, `channels`, and `views`.
   displayed name, and `color` is a `#rrggbb` hex string. This array's order is
   the default draw order for every panel of the stream.
 - **`views`** — the panels for this stream, at least one.
+- **`filter`** — optional causal IIR filtering of every selected channel, applied
+  as samples arrive. The raw samples are kept too, and each panel chooses which
+  it draws (see `filtered` below).
+
+  | Field | Default | Meaning |
+  | --- | --- | --- |
+  | `notch_hz` | none | Notch centre frequencies in Hz, e.g. mains and its harmonics |
+  | `notch_q` | `30` | Notch quality factor; the -3 dB width is the centre frequency / Q |
+  | `bandpass_hz` | none | Butterworth band-pass `[low, high]` in Hz |
+  | `bandpass_order` | `4` | Butterworth order, `1`–`8` |
+
+  ```json
+  "filter": { "notch_hz": [50, 100, 150, 200], "bandpass_hz": [25, 249] }
+  ```
+
+  The filter is designed when the stream connects, from its nominal rate. Every
+  frequency must be below half that rate (249 Hz needs at least 500 Hz). If it is
+  not, or the stream has no regular rate, the panels show raw samples and the
+  stream status reads `FILTER OFF` with the reason. Filtered panels are tagged
+  `· filtered` (or `· raw`) next to the stream name. A missing (NaN) sample stays
+  missing in the filtered output without disturbing the samples after it.
 
 ### `views[]`
 
@@ -262,6 +283,7 @@ apply everywhere.
 | `channels` | all | every selected channel | Subset to draw, by raw index, metadata name, or display label. Also sets this panel's draw order |
 | `status_dot` | all | `true` | Show the green/red activity dot in the title row |
 | `layout` | all | auto grid | Responsive rectangle, see below |
+| `filtered` | all sample panels | `true`; `false` for `psd` and `spectrogram` | Draw the stream's filtered samples. Ignored when the stream has no `filter` |
 | `alignment` | `traces` | `"stacked"` | `stacked` (per-lane normalized) or `overlay` (raw units) |
 | `fft_size` | `psd`, `spectrogram` | `1024` | FFT window length, `16`–`1048576` |
 | `frequency_range` | `psd`, `spectrogram` | full band | `[low, high]` in Hz; `high` must exceed `low` |

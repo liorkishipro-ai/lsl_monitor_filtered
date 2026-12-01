@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
@@ -14,7 +15,16 @@ from lsl_monitor.config import (
 )
 from lsl_monitor.layout import PanelCanvas, RelativeRect
 from lsl_monitor.lsl import LSLStreamWorker
+from lsl_monitor.model import StreamSnapshot
 from lsl_monitor.views import MonitorPanel, create_panel
+
+
+def panel_snapshot(snapshot: StreamSnapshot, use_filtered: bool) -> StreamSnapshot:
+    """Return the snapshot a panel draws: filtered samples when it asks and they exist."""
+
+    if use_filtered and snapshot.filtered_samples is not None:
+        return replace(snapshot, samples=snapshot.filtered_samples)
+    return snapshot
 
 
 class MonitorWindow(QtWidgets.QMainWindow):
@@ -25,6 +35,9 @@ class MonitorWindow(QtWidgets.QMainWindow):
         self.config = config
         self.workers = workers
         self.panels: list[tuple[MonitorPanel, LSLStreamWorker]] = []
+        # Parallel to `panels`: whether each panel draws filtered samples, or
+        # None for panels that draw no samples or belong to an unfiltered stream.
+        self._panel_filtered: list[bool | None] = []
         self._dismissed_choices: dict[str, tuple[str, ...]] = {}
         self.setWindowTitle(config.window.title)
         self.resize(1400, 900)
@@ -57,6 +70,10 @@ class MonitorWindow(QtWidgets.QMainWindow):
                 )
                 self.canvas.add_panel(panel, rectangle)
                 self.panels.append((panel, worker))
+                draws_samples = view.type not in ("alive", "markers")
+                self._panel_filtered.append(
+                    view.shows_filtered if stream.filter is not None and draws_samples else None
+                )
 
         self.status = QtWidgets.QLabel()
         self.statusBar().addPermanentWidget(self.status, 1)
@@ -68,9 +85,13 @@ class MonitorWindow(QtWidgets.QMainWindow):
     def refresh(self) -> None:
         self._request_stream_choices()
         snapshots = {worker.config.id: worker.snapshot() for worker in self.workers}
-        for panel, worker in self.panels:
-            panel.set_stream_label(getattr(worker, "display_name", worker.config.id))
-            panel.update_snapshot(snapshots[worker.config.id])
+        for (panel, worker), use_filtered in zip(self.panels, self._panel_filtered, strict=True):
+            snapshot = panel_snapshot(snapshots[worker.config.id], bool(use_filtered))
+            label = getattr(worker, "display_name", worker.config.id)
+            if use_filtered is not None and snapshot.filtered_samples is not None:
+                label += " · filtered" if use_filtered else " · raw"
+            panel.set_stream_label(label)
+            panel.update_snapshot(snapshot)
         active = sum(snapshot.active for snapshot in snapshots.values())
         total = len(snapshots)
         self.status.setText(f"{active}/{total} streams active")
