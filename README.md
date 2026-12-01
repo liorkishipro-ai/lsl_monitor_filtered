@@ -106,7 +106,7 @@ not enough.
 ### Command reference
 
 ```text
-lsl-monitor [config] [--validate] [--designer]
+lsl-monitor [config] [--validate] [--designer] [--log-file PATH]
 ```
 
 | Argument | Meaning |
@@ -114,6 +114,7 @@ lsl-monitor [config] [--validate] [--designer]
 | `config` | Path to a monitor JSON file. Defaults to `json/example.monitor.json` |
 | `--validate` | Validate and report, then exit without starting the GUI |
 | `--designer` | Open the visual designer instead of monitoring; `config` preloads a file to edit |
+| `--log-file` | Also append timestamped connect, disconnect and retry events to this file (they always go to stderr) |
 
 Exit code `2` means the configuration failed to load or validate; the reason is
 printed to stderr.
@@ -388,6 +389,13 @@ higher index than the outlet has channels.
 
 **Config errors on startup.** Run with `--validate` for the full list; each line
 names the JSON path that failed.
+
+**A remote stream drops out while its recorder keeps working.** The monitor
+reconnects on its own: a stream that was delivering is retried at once, a
+regular-rate stream silent for `max(5, 3 × inactive_after_seconds)` seconds is
+treated as a dead link and reopened, and an outlet that cannot be opened is
+retried within 5 s. Start the monitor with `--log-file monitor.log` so a lab
+session leaves a record of every drop and its LSL error.
 
 **A stream flickers red.** `inactive_after_seconds` is shorter than the real gap
 between samples. Raise it for slow or bursty streams, such as low-rate cameras

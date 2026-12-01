@@ -21,3 +21,5 @@ recordings/
 !json/experiment_monitor_full.json
 
 
+*.log
+.pytest_tmp/

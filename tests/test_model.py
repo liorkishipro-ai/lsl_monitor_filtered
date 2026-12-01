@@ -64,3 +64,17 @@ def test_disconnected_stream_is_never_active() -> None:
     assert snapshot.connected is False
     assert snapshot.active is False
 
+
+
+def test_reconnecting_with_same_layout_keeps_shown_samples() -> None:
+    buffer = StreamBuffer("emg", channel_count=1, max_points=10)
+    buffer.reset_channels(["EMG1"], [None], 500.0, max_points=10)
+    buffer.append([[1.0], [2.0]], [10.0, 10.002])
+
+    buffer.reset_channels(["EMG1"], [None], 500.0, max_points=10, keep_data_if_unchanged=True)
+    kept = buffer.snapshot(now_lsl_time=10.1, inactive_after=2.0)
+    buffer.reset_channels(["EMG2"], [None], 500.0, max_points=10, keep_data_if_unchanged=True)
+    changed = buffer.snapshot(now_lsl_time=10.1, inactive_after=2.0)
+
+    assert kept.samples.tolist() == [[1.0, 2.0]]
+    assert changed.timestamps.size == 0
