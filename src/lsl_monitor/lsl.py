@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -11,6 +12,25 @@ from typing import Any
 
 from lsl_monitor.config import ConfigError, StreamConfig, resolve_channel_indices
 from lsl_monitor.model import StreamBuffer, StreamSnapshot
+
+logger = logging.getLogger(__name__)
+
+# Opening an inlet and fetching its full description crosses the network for
+# outlets on other lab PCs. One second is too short when every worker connects
+# at once, and a timeout here used to count against the outlet.
+OPEN_TIMEOUT_SECONDS = 5.0
+# Backoff for an outlet that cannot be opened or never delivers data. An outlet
+# that was streaming and then dropped is retried immediately instead.
+MIN_RETRY_SECONDS = 0.5
+MAX_RETRY_SECONDS = 5.0
+# A regular-rate inlet silent for this long is treated as a dead connection.
+# With `recover=False` liblsl runs no watchdog of its own, so a TCP link that
+# stops without an error would otherwise leave the panel stuck forever.
+MIN_STALL_SECONDS = 5.0
+
+
+class StreamStalledError(RuntimeError):
+    """A connected regular-rate inlet stopped delivering samples."""
 
 
 def read_channel_labels(info: Any, channel_count: int) -> list[str]:
@@ -187,11 +207,19 @@ class LSLStreamWorker:
         max_points: int,
         *,
         pylsl_module: Any | None = None,
+        stall_after: float | None = None,
     ) -> None:
         self.config = config
         self.history_seconds = history_seconds
         self.inactive_after = inactive_after
         self.max_points = max_points
+        self.stall_after = (
+            stall_after
+            if stall_after is not None
+            else max(MIN_STALL_SECONDS, 3.0 * inactive_after)
+        )
+        self._nominal_srate = 0.0
+        self._last_status: tuple[bool, str] | None = None
         self._pylsl = pylsl_module
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -282,14 +310,32 @@ class LSLStreamWorker:
             self.buffer.set_connection(False, "Choose which matching LSL stream to attach")
         return None
 
+    def _set_status(self, connected: bool, message: str, level: int = logging.INFO) -> None:
+        """Publish connection state and log each change once, not every poll."""
+
+        self.buffer.set_connection(connected, message)
+        if self._last_status != (connected, message):
+            self._last_status = (connected, message)
+            logger.log(level, "[%s] %s", self.config.id, message)
+
     def _record_failed_stream(self, info: Any) -> None:
-        """Back off a dead outlet UID while allowing a replacement UID immediately."""
+        """Back off an outlet UID that cannot be opened or never sends data.
+
+        A replacement outlet has a different UID and is tried immediately.
+        """
 
         uid = _stream_uid(info)
         failures, _ = self._failed_streams.get(uid, (0, 0.0))
         failures += 1
-        retry_delay = min(30.0, float(2 ** min(failures, 5)))
+        retry_delay = min(MAX_RETRY_SECONDS, MIN_RETRY_SECONDS * 2 ** (failures - 1))
         self._failed_streams[uid] = (failures, time.monotonic() + retry_delay)
+        logger.info(
+            "[%s] retrying %s in %.1f s (failure %d)",
+            self.config.id,
+            full_stream_name(info),
+            retry_delay,
+            failures,
+        )
 
     def _record_stream_success(self, info: Any) -> None:
         self._failed_streams.pop(_stream_uid(info), None)
@@ -302,10 +348,10 @@ class LSLStreamWorker:
             recover=False,
         )
         try:
-            inlet.open_stream(timeout=1.0)
+            inlet.open_stream(timeout=OPEN_TIMEOUT_SECONDS)
             # Resolver results contain only basic fields. Channel labels live in
             # the full description returned by an opened inlet.
-            full_info = inlet.info(timeout=1.0)
+            full_info = inlet.info(timeout=OPEN_TIMEOUT_SECONDS)
             channel_count = int(full_info.channel_count())
             metadata_labels = read_channel_labels(full_info, channel_count)
             indices, labels, colors = resolve_channel_indices(
@@ -322,9 +368,20 @@ class LSLStreamWorker:
             self._markers = is_marker_stream(
                 full_info, int(getattr(pylsl, "cf_string", 3))
             )
+            self._nominal_srate = nominal_srate
             self.display_name = full_stream_name(full_info)
-            self.buffer.reset_channels(labels, colors, nominal_srate, capacity)
-            self.buffer.set_connection(True, f"Connected to {full_info.name()}")
+            self.buffer.reset_channels(
+                labels, colors, nominal_srate, capacity, keep_data_if_unchanged=True
+            )
+            self._set_status(True, f"Connected to {self.display_name}")
+            logger.info(
+                "[%s] uid=%s source_id=%r %d ch @ %g Hz",
+                self.config.id,
+                _stream_uid(info),
+                str(full_info.source_id()),
+                channel_count,
+                nominal_srate,
+            )
             return inlet
         except Exception:
             try:
@@ -338,15 +395,21 @@ class LSLStreamWorker:
         info = None
         correction = 0.0
         correction_due = 0.0
+        # Monotonic time of the last delivered chunk (or of the connection), and
+        # whether this connection has delivered anything at all.
+        last_data = 0.0
+        received = False
         while not self._stop.is_set():
             try:
                 if inlet is None:
-                    self.buffer.set_connection(False, "Searching for matching LSL stream")
+                    self._set_status(False, "Searching for matching LSL stream")
                     info = self._find_stream()
                     if info is None:
                         continue
                     inlet = self._connect(info)
                     correction_due = 0.0
+                    last_data = time.monotonic()
+                    received = False
 
                 now = float(self._module().local_clock())
                 if now >= correction_due:
@@ -361,7 +424,10 @@ class LSLStreamWorker:
                         correction_due = now + 5.0
                 chunk, timestamps = inlet.pull_chunk(timeout=0.1, max_samples=1024)
                 if timestamps:
-                    self._record_stream_success(info)
+                    last_data = time.monotonic()
+                    if not received:
+                        received = True
+                        self._record_stream_success(info)
                     corrected = [float(timestamp) + correction for timestamp in timestamps]
                     if self._markers:
                         entries = [
@@ -375,13 +441,33 @@ class LSLStreamWorker:
                             for sample in chunk
                         ]
                         self.buffer.append(selected, corrected)
+                elif (
+                    self._nominal_srate > 0
+                    and not self._markers
+                    and time.monotonic() - last_data > self.stall_after
+                ):
+                    raise StreamStalledError(
+                        f"no samples for {self.stall_after:.0f} s, reconnecting"
+                    )
             except ConfigError as error:
-                self.buffer.set_connection(False, str(error))
+                self._set_status(False, str(error), logging.ERROR)
+                try:
+                    if inlet is not None:
+                        inlet.close_stream()
+                except Exception:
+                    pass
                 self._stop.wait(1.0)
                 inlet = None
             except Exception as error:
-                self.buffer.set_connection(False, f"Disconnected: {error}")
-                if info is not None:
+                self._set_status(
+                    False,
+                    f"Disconnected: {type(error).__name__}: {error}",
+                    logging.WARNING,
+                )
+                # An outlet that was streaming is retried at once: a dropped
+                # LAN link is the common case and the outlet is still alive.
+                # Only outlets that never delivered on this connection back off.
+                if info is not None and not received:
                     self._record_failed_stream(info)
                 try:
                     if inlet is not None:
@@ -390,13 +476,14 @@ class LSLStreamWorker:
                     pass
                 inlet = None
                 info = None
+                received = False
                 self._stop.wait(0.5)
         try:
             if inlet is not None:
                 inlet.close_stream()
         except Exception:
             pass
-        self.buffer.set_connection(False, "Stopped")
+        self._set_status(False, "Stopped")
 
 
 class StreamManager:

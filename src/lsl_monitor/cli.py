@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
@@ -27,7 +28,25 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="open the visual layout designer with mock streams",
     )
+    parser.add_argument(
+        "--log-file",
+        default=None,
+        help="also append stream connection events to this file",
+    )
     return parser
+
+
+def configure_logging(log_file: str | None) -> None:
+    """Log connection changes with timestamps to stderr and an optional file."""
+
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if log_file:
+        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=handlers,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configured streams: {len(config.streams)}")
         return 0
 
+    configure_logging(args.log_file)
     from lsl_monitor.app import run
 
     return run(config)

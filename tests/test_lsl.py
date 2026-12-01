@@ -5,6 +5,7 @@ import pytest
 
 from lsl_monitor.config import ChannelConfig, ConfigError, StreamConfig
 from lsl_monitor.lsl import (
+    OPEN_TIMEOUT_SECONDS,
     LSLStreamWorker,
     is_marker_stream,
     read_channel_labels,
@@ -144,10 +145,10 @@ class FakeInlet:
         self.closed = False
 
     def open_stream(self, timeout: float) -> None:
-        assert timeout == 1.0
+        assert timeout == OPEN_TIMEOUT_SECONDS
 
     def info(self, timeout: float) -> FakeStreamInfo:
-        assert timeout == 1.0
+        assert timeout == OPEN_TIMEOUT_SECONDS
         return self.stream_info
 
     def time_correction(self, timeout: float) -> float:
@@ -415,3 +416,132 @@ def test_time_correction_timeout_does_not_disconnect_a_healthy_stream() -> None:
 
     assert snapshot.active is True
     assert snapshot.timestamps.tolist() == [10.0]
+
+
+def _wait_for(condition, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    return condition()
+
+
+def _single_channel_worker(
+    module: FakePylsl, stream_type: str = "EEG", **kwargs: float
+) -> LSLStreamWorker:
+    return LSLStreamWorker(
+        StreamConfig(
+            id="emg",
+            match={"type": stream_type},
+            channels=(ChannelConfig(index=0),),
+            views=(),
+        ),
+        history_seconds=5.0,
+        inactive_after=3.0,
+        max_points=1000,
+        pylsl_module=module,
+        **kwargs,
+    )
+
+
+class CountingPylsl(FakePylsl):
+    """Hands out inlets from a factory and keeps every inlet it created."""
+
+    def __init__(self, factory) -> None:
+        super().__init__()
+        self.factory = factory
+        self.inlets: list[FakeInlet] = []
+
+    def StreamInlet(self, info: FakeStreamInfo, max_buflen: int, recover: bool) -> FakeInlet:
+        assert recover is False
+        inlet = self.factory(len(self.inlets), info, max_buflen)
+        self.inlets.append(inlet)
+        self.inlet = inlet
+        return inlet
+
+
+class SilentInlet(FakeInlet):
+    """An open TCP link that stops delivering without raising, as a dropped LAN does."""
+
+    def pull_chunk(self, timeout: float, max_samples: int) -> tuple[list, list]:
+        time.sleep(min(timeout, 0.01))
+        return [], []
+
+
+def test_silent_regular_stream_is_reconnected_by_the_stall_watchdog() -> None:
+    module = CountingPylsl(
+        lambda index, info, buflen: SilentInlet(info, buflen)
+        if index == 0
+        else FakeInlet(info, buflen)
+    )
+    worker = _single_channel_worker(module, stall_after=0.2)
+
+    worker.start()
+    reconnected = _wait_for(
+        lambda: len(module.inlets) >= 2 and module.inlets[-1].first_chunk.is_set()
+    )
+    worker.stop()
+
+    assert reconnected
+    assert module.inlets[0].closed is True
+
+
+def test_silent_marker_stream_is_not_treated_as_stalled() -> None:
+    module = FakeMarkerPylsl()
+    inlets: list[FakeInlet] = []
+
+    def make_inlet(info: FakeMarkerInfo, max_buflen: int, recover: bool) -> FakeMarkerInlet:
+        inlet = FakeMarkerInlet(info, max_buflen)
+        inlets.append(inlet)
+        module.inlet = inlet
+        return inlet
+
+    module.StreamInlet = make_inlet
+    worker = _single_channel_worker(module, "Markers", stall_after=0.05)
+
+    worker.start()
+    _wait_for(lambda: bool(inlets) and inlets[0].first_chunk.is_set())
+    time.sleep(0.3)
+    worker.stop()
+
+    assert len(inlets) == 1
+
+
+class DropAfterDataInlet(FakeInlet):
+    """Delivers one chunk, then loses the connection."""
+
+    def pull_chunk(self, timeout: float, max_samples: int) -> tuple[list, list]:
+        if not self.sent:
+            self.sent = True
+            return [[1.0, 2.0, 3.0]], [10.0]
+        self.first_chunk.set()
+        raise RuntimeError("Input stream error")
+
+
+def test_stream_lost_after_delivering_data_is_retried_without_backoff() -> None:
+    # Regression: a LAN drop on a healthy EMG outlet used to lock its UID out
+    # for up to 30 s, so the monitor showed it lost while the recorder was fine.
+    module = CountingPylsl(
+        lambda index, info, buflen: DropAfterDataInlet(info, buflen)
+        if index == 0
+        else FakeInlet(info, buflen)
+    )
+    worker = _single_channel_worker(module)
+
+    worker.start()
+    reconnected = _wait_for(lambda: len(module.inlets) >= 2, timeout=1.5)
+    worker.stop()
+
+    assert reconnected
+    assert worker._failed_streams == {}
+
+
+def test_outlet_that_never_delivers_backs_off_briefly() -> None:
+    module = FakePylsl()
+    worker = _single_channel_worker(module)
+
+    for _ in range(10):
+        worker._record_failed_stream(module.info)
+
+    ((failures, retry_at),) = worker._failed_streams.values()
+    assert failures == 10
+    assert retry_at - time.monotonic() <= 5.0

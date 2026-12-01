@@ -83,10 +83,26 @@ class StreamBuffer:
         colors: list[str | None],
         nominal_srate: float,
         max_points: int,
+        *,
+        keep_data_if_unchanged: bool = False,
     ) -> None:
-        """Reset data after a new connection and apply resolved channel metadata."""
+        """Reset data after a new connection and apply resolved channel metadata.
+
+        With `keep_data_if_unchanged`, a reconnection that resolves exactly the
+        same channel layout keeps the samples already shown, so a brief network
+        drop does not blank every panel of the stream.
+        """
 
         with self._lock:
+            if (
+                keep_data_if_unchanged
+                and self._labels == tuple(labels)
+                and self._colors == tuple(colors)
+                and self._nominal_srate == nominal_srate
+                and self._timestamps.maxlen == max_points
+                and len(self._channels) == len(labels)
+            ):
+                return
             self._timestamps = deque(maxlen=max_points)
             self._channels = [deque(maxlen=max_points) for _ in labels]
             self._labels = tuple(labels)
