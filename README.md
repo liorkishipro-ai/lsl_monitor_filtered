@@ -103,6 +103,36 @@ keeps searching and connects when they appear. A stream turns green only after
 samples arrive within `inactive_after_seconds` — merely discovering an outlet is
 not enough.
 
+### Running the Emotions lab monitor
+
+The Emotions configuration with EMG filtering lives on the `feat/emg-filtering`
+branch of the `lsl_monitor_filtered` fork. On a lab machine with a clone of this
+repository, get the branch once:
+
+```powershell
+git fetch https://github.com/liorkishipro-ai/lsl_monitor_filtered.git feat/emg-filtering
+git switch -c feat/emg-filtering FETCH_HEAD
+uv sync
+```
+
+To update it later:
+
+```powershell
+git switch feat/emg-filtering
+git pull https://github.com/liorkishipro-ai/lsl_monitor_filtered.git feat/emg-filtering
+uv sync
+```
+
+To start the monitor from the repository root:
+
+```powershell
+uv run lsl-monitor json/emotions-monitor.monitor.json
+```
+
+Each session writes its connection log to
+`log-files/monitor-<date>-<time>.log`, and the monitor prints the full path at
+startup. No `--log-file` flag is needed.
+
 ### Command reference
 
 ```text
