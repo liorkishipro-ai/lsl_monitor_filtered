@@ -96,7 +96,7 @@
     {
       "id": "EMG_2",
       "match": {
-        "name": "XtrodesEMG",
+        "name": "XtrodesEMG_ChenB-YHLab",
         "type": "EMG",
         "hostname": "ChenB-YHLab"
       },
@@ -270,7 +270,7 @@
     {
       "id": "EMG_1",
       "match": {
-        "name": "XtrodesEMG_Lab006_New",
+        "name": "XtrodesEMG",
         "type": "EMG",
         "hostname": "Lab006_New"
       },
@@ -444,7 +444,7 @@
     {
       "id": "IMU_1",
       "match": {
-        "name": "XtrodesIMU_Lab006_New",
+        "name": "XtrodesIMU",
         "type": "IMU",
         "hostname": "Lab006_New"
       },
@@ -497,7 +497,7 @@
     {
       "id": "IMU_2",
       "match": {
-        "name": "XtrodesIMU",
+        "name": "XtrodesIMU_ChenB-YHLab",
         "type": "IMU",
         "hostname": "ChenB-YHLab"
       },
