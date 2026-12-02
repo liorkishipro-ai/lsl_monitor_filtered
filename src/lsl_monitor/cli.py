@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from lsl_monitor.config import ConfigError, load_config
+
+LOG_DIR_NAME = "log-files"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,17 +34,44 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--log-file",
         default=None,
-        help="also append stream connection events to this file",
+        help=(
+            "file for stream connection events; relative names go in log-files/ "
+            "(default: log-files/monitor-<date>-<time>.log)"
+        ),
     )
     return parser
 
 
-def configure_logging(log_file: str | None) -> None:
-    """Log connection changes with timestamps to stderr and an optional file."""
+def default_log_dir() -> Path:
+    """Return the ``log-files`` folder of the source checkout, else of the working directory."""
 
-    handlers: list[logging.Handler] = [logging.StreamHandler()]
-    if log_file:
-        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+    project_root = Path(__file__).resolve().parents[2]
+    if (project_root / "pyproject.toml").is_file():
+        return project_root / LOG_DIR_NAME
+    return Path.cwd() / LOG_DIR_NAME
+
+
+def resolve_log_file(
+    log_file: str | None, log_dir: Path | None = None, now: datetime | None = None
+) -> Path:
+    """Place the session log in ``log_dir``, naming it by start time unless a name is given."""
+
+    directory = log_dir if log_dir is not None else default_log_dir()
+    if log_file is None:
+        stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
+        return directory / f"monitor-{stamp}.log"
+    path = Path(log_file)
+    return path if path.is_absolute() else directory / path
+
+
+def configure_logging(log_file: Path) -> None:
+    """Log connection changes with timestamps to stderr and to ``log_file``."""
+
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(),
+        logging.FileHandler(log_file, encoding="utf-8"),
+    ]
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -66,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configured streams: {len(config.streams)}")
         return 0
 
-    configure_logging(args.log_file)
+    log_file = resolve_log_file(args.log_file)
+    configure_logging(log_file)
+    logging.getLogger(__name__).info("Logging connection events to %s", log_file)
     from lsl_monitor.app import run
 
     return run(config)

@@ -114,7 +114,7 @@ lsl-monitor [config] [--validate] [--designer] [--log-file PATH]
 | `config` | Path to a monitor JSON file. Defaults to `json/example.monitor.json` |
 | `--validate` | Validate and report, then exit without starting the GUI |
 | `--designer` | Open the visual designer instead of monitoring; `config` preloads a file to edit |
-| `--log-file` | Also append timestamped connect, disconnect and retry events to this file (they always go to stderr) |
+| `--log-file` | Where to append timestamped connect, disconnect and retry events (they also go to stderr). Every monitoring session writes a log: by default `log-files/monitor-<date>-<time>.log` in the project folder. A relative name is placed in `log-files/`; an absolute path is used as given |
 
 Exit code `2` means the configuration failed to load or validate; the reason is
 printed to stderr.
@@ -416,8 +416,8 @@ names the JSON path that failed.
 reconnects on its own: a stream that was delivering is retried at once, a
 regular-rate stream silent for `max(5, 3 × inactive_after_seconds)` seconds is
 treated as a dead link and reopened, and an outlet that cannot be opened is
-retried within 5 s. Start the monitor with `--log-file monitor.log` so a lab
-session leaves a record of every drop and its LSL error.
+retried within 5 s. Every session's log in `log-files/` records each drop and
+its LSL error.
 
 **A stream flickers red.** `inactive_after_seconds` is shorter than the real gap
 between samples. Raise it for slow or bursty streams, such as low-rate cameras

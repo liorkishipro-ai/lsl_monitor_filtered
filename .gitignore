@@ -8,6 +8,7 @@ build/
 *.egg-info/
 .env
 recordings/
+log-files/
 
 # Local monitor configs stay out of git. Every JSON is ignored by default;
 # the ones already committed are re-included by name, so a new config is
