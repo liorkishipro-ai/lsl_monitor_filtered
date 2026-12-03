@@ -72,3 +72,31 @@ Allow the full experiment monitor configuration to find streams without requirin
 
 ### Fallbacks
 - None.
+
+## 2026-12-03 - Add session progress panel and per-trial marker filter
+
+### Request
+Add a monitor configuration tailored to the voiceless_they experiment, a progress bar showing trial n / total, and a marker list with one annotation per trial instead of every marker.
+
+### Changes
+- Added `src/lsl_monitor/annotations.py`: parses lsl-json-annotation-guide JSON markers (cached per marker), fills `marker_label` templates, and reads session progress from the newest trial start.
+- Added the `progress` view type (`trial_total`, `block_total`, `trial_event`, `trial_field`) to the schema, `ViewConfig`, `views.ProgressPanel`, and the designer.
+- Added `marker_events` and `marker_label` to `markers` views. Without them the roll is unchanged.
+- The designer preview and mock snapshots now emit JSON trial markers for streams with a progress panel or a filtered roll.
+- Added `json/voiceless-they.monitor.json`. It is untracked: `.gitignore` re-includes configs by name only.
+- Documented the panel, the filter fields, and how to run the voiceless_they monitor in `README.md`.
+
+### Validation
+- `uv run python -m pytest -q`: 128 passed (18 new tests in `tests/test_annotations.py` and `tests/test_designer.py`).
+- `uv run ruff check src tests`: only the 2 existing `E731` errors in `layout.py` remain.
+- `uv run lsl-monitor json/voiceless-they.monitor.json --validate`: valid, 5 streams.
+- Replayed two real voiceless_they `_events.csv` files (autopilot 2026-12-02, sub-pilot 2026-11-29) through the parser. Progress and one row per trial matched the task's own trial numbers, conditions, words, `n_trials`, and its cancelled session end.
+
+### Limitations or unresolved issues
+- No recorded session contains `rest_period` markers, so the rest state is tested only on synthetic markers.
+- `trial_total` comes from the config, so short runs read e.g. `4 / 240`.
+- Trial rows are stamped at fixation onset, before the word appears.
+- Hebrew rendering in the trial list was not checked on screen; the offscreen renderer has no fonts.
+
+### Fallbacks
+- None.

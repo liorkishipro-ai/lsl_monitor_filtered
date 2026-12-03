@@ -191,7 +191,8 @@
             "spectrogram",
             "audio",
             "alive",
-            "markers"
+            "markers",
+            "progress"
           ]
         },
         "title": {
@@ -255,6 +256,40 @@
           "maximum": 500,
           "default": 48,
           "description": "Marker rows drawn by the markers panel; older events are counted only."
+        },
+        "marker_events": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Markers panel: show only the start of JSON annotation markers with these event_name values, one row per event. Other markers are hidden."
+        },
+        "marker_label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Markers panel with marker_events: row text, a template such as \"{trial_global} · {prompted_word}\" naming event_name, event_id, phase, hierarchy level ids, or data fields. Empty fields are dropped with their separator."
+        },
+        "trial_event": {
+          "type": "string",
+          "minLength": 1,
+          "default": "speech_trial",
+          "description": "Progress panel: event_name of the JSON annotation marker that starts each trial."
+        },
+        "trial_field": {
+          "type": "string",
+          "minLength": 1,
+          "default": "trial_global",
+          "description": "Progress panel: data field of the trial marker holding the session-wide trial number."
+        },
+        "trial_total": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Progress panel: trials in the whole session; the bar fills toward it."
+        },
+        "block_total": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Progress panel: blocks in the whole session, shown as block n / total."
         },
         "trail_seconds": {
           "type": "number",

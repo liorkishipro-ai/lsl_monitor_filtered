@@ -44,6 +44,12 @@ class PanelLayoutConfig:
 #: Rows the markers panel shows before older events are only counted.
 DEFAULT_MARKER_LIMIT = 48
 
+#: Trial events the progress panel counts unless its view names another.
+DEFAULT_TRIAL_EVENT = "speech_trial"
+
+#: Marker `data` field holding the session-wide trial number, by default.
+DEFAULT_TRIAL_FIELD = "trial_global"
+
 #: Decibels below the loudest bin that the spectrogram still colors.
 DEFAULT_DYNAMIC_RANGE_DB = 60.0
 
@@ -109,6 +115,12 @@ class ViewConfig:
     frequency_range: tuple[float, float] | None = None
     marker_seconds: float | None = None
     marker_limit: int = DEFAULT_MARKER_LIMIT
+    marker_events: tuple[str, ...] = ()
+    marker_label: str | None = None
+    trial_event: str = DEFAULT_TRIAL_EVENT
+    trial_field: str = DEFAULT_TRIAL_FIELD
+    trial_total: int | None = None
+    block_total: int | None = None
     trail_seconds: float | None = None
     spectrogram_seconds: float | None = None
     dynamic_range_db: float = DEFAULT_DYNAMIC_RANGE_DB
@@ -185,6 +197,10 @@ class MonitorConfig:
     window: WindowConfig
     streams: tuple[StreamConfig, ...]
     source_path: Path = field(compare=False)
+
+
+def _optional_int(value: Any) -> int | None:
+    return int(value) if value is not None else None
 
 
 def default_schema_path() -> Path:
@@ -281,6 +297,12 @@ def monitor_config_from_document(
                         float(marker_seconds) if marker_seconds is not None else None
                     ),
                     marker_limit=int(item.get("marker_limit", DEFAULT_MARKER_LIMIT)),
+                    marker_events=tuple(item.get("marker_events", ())),
+                    marker_label=item.get("marker_label"),
+                    trial_event=item.get("trial_event", DEFAULT_TRIAL_EVENT),
+                    trial_field=item.get("trial_field", DEFAULT_TRIAL_FIELD),
+                    trial_total=_optional_int(item.get("trial_total")),
+                    block_total=_optional_int(item.get("block_total")),
                     trail_seconds=(
                         float(trail_seconds) if trail_seconds is not None else None
                     ),

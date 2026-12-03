@@ -20,6 +20,8 @@ from lsl_monitor.config import (
     DEFAULT_DYNAMIC_RANGE_DB,
     DEFAULT_LEVEL_SECONDS,
     DEFAULT_MARKER_LIMIT,
+    DEFAULT_TRIAL_EVENT,
+    DEFAULT_TRIAL_FIELD,
     ConfigError,
     MonitorConfig,
     StreamConfig,
@@ -45,7 +47,16 @@ from lsl_monitor.views import (
 
 Document = dict[str, Any]
 
-VIEW_TYPES = ("traces", "plane_2d", "psd", "spectrogram", "audio", "alive", "markers")
+VIEW_TYPES = (
+    "traces",
+    "plane_2d",
+    "psd",
+    "spectrogram",
+    "audio",
+    "alive",
+    "markers",
+    "progress",
+)
 
 VIEW_TITLES = {
     "traces": "Signal traces",
@@ -55,6 +66,7 @@ VIEW_TITLES = {
     "audio": "Audio monitor",
     "alive": "Stream health",
     "markers": "Marker roll",
+    "progress": "Session progress",
 }
 
 #: The arguments each panel type accepts, beyond its title, channels, and layout.
@@ -70,8 +82,9 @@ VIEW_ARGUMENTS: dict[str, tuple[str, ...]] = {
         "colormap",
     ),
     "audio": ("level_seconds", "audio_gain", "audio_muted"),
-    "markers": ("marker_seconds", "marker_limit"),
+    "markers": ("marker_seconds", "marker_limit", "marker_events", "marker_label"),
     "alive": (),
+    "progress": ("trial_total", "block_total", "trial_event", "trial_field"),
 }
 
 #: Arguments every panel type accepts.
@@ -90,7 +103,15 @@ VIEW_ARGUMENT_HELP = {
         "Meters read every selected channel; one of them is played, chosen in "
         "the panel. Gain scales both, and playback starts muted unless asked."
     ),
-    "markers": "The roll window and row count decide how many credits stay on screen.",
+    "markers": (
+        "The roll window and row count decide how many credits stay on screen. "
+        "Event names keep only the starts of those JSON annotation markers, one row "
+        "each, written with the label template, e.g. {trial_global} · {prompted_word}."
+    ),
+    "progress": (
+        "Reads JSON annotation markers: the newest trial start gives trial n / total, "
+        "its block and condition, and rests or the session end show in the status."
+    ),
     "alive": "The health panel is driven by the stream alone.",
 }
 
@@ -939,6 +960,31 @@ class DesignerWindow(QtWidgets.QMainWindow):
         self.marker_limit_spin.setToolTip(
             "Marker rows drawn at once; older events are only counted in the summary"
         )
+        self.marker_events_edit = QtWidgets.QLineEdit()
+        self.marker_events_edit.setPlaceholderText("every marker")
+        self.marker_events_edit.setToolTip(
+            "Comma-separated JSON annotation event names; only their starts are shown"
+        )
+        self.marker_label_edit = QtWidgets.QLineEdit()
+        self.marker_label_edit.setPlaceholderText("{event_name} {event_id}")
+        self.marker_label_edit.setToolTip(
+            "Row text for filtered markers: {event_name}, {event_id}, hierarchy levels "
+            "such as {block}, or data fields such as {prompted_word}"
+        )
+        self.trial_total_spin = self._optional_count_spin(
+            "Trials in the whole session; the bar fills toward it"
+        )
+        self.block_total_spin = self._optional_count_spin("Blocks in the whole session")
+        self.trial_event_edit = QtWidgets.QLineEdit()
+        self.trial_event_edit.setPlaceholderText(DEFAULT_TRIAL_EVENT)
+        self.trial_event_edit.setToolTip(
+            "event_name of the JSON annotation marker that starts each trial"
+        )
+        self.trial_field_edit = QtWidgets.QLineEdit()
+        self.trial_field_edit.setPlaceholderText(DEFAULT_TRIAL_FIELD)
+        self.trial_field_edit.setToolTip(
+            "data field of the trial marker holding the session-wide trial number"
+        )
         self.status_dot_check = QtWidgets.QCheckBox("Show the stream activity dot")
         self.status_dot_check.setToolTip(
             "Green while samples arrive inside inactive_after_seconds, red otherwise"
@@ -957,6 +1003,12 @@ class DesignerWindow(QtWidgets.QMainWindow):
             "audio_muted": self.audio_muted_check,
             "marker_seconds": self.marker_seconds_spin,
             "marker_limit": self.marker_limit_spin,
+            "marker_events": self.marker_events_edit,
+            "marker_label": self.marker_label_edit,
+            "trial_total": self.trial_total_spin,
+            "block_total": self.block_total_spin,
+            "trial_event": self.trial_event_edit,
+            "trial_field": self.trial_field_edit,
             "status_dot": self.status_dot_check,
         }
         for label, name in (
@@ -972,6 +1024,12 @@ class DesignerWindow(QtWidgets.QMainWindow):
             ("Playback", "audio_muted"),
             ("Roll window", "marker_seconds"),
             ("Rows shown", "marker_limit"),
+            ("Event names", "marker_events"),
+            ("Row label", "marker_label"),
+            ("Trials in session", "trial_total"),
+            ("Blocks in session", "block_total"),
+            ("Trial event", "trial_event"),
+            ("Trial number field", "trial_field"),
             ("Activity dot", "status_dot"),
         ):
             self._form_row(
@@ -995,7 +1053,26 @@ class DesignerWindow(QtWidgets.QMainWindow):
         self.audio_muted_check.toggled.connect(self._view_changed)
         self.marker_seconds_spin.valueChanged.connect(self._view_changed)
         self.marker_limit_spin.valueChanged.connect(self._view_changed)
+        for edit in (
+            self.marker_events_edit,
+            self.marker_label_edit,
+            self.trial_event_edit,
+            self.trial_field_edit,
+        ):
+            edit.editingFinished.connect(self._view_changed)
+        self.trial_total_spin.valueChanged.connect(self._view_changed)
+        self.block_total_spin.valueChanged.connect(self._view_changed)
         self.status_dot_check.toggled.connect(self._view_changed)
+
+    @staticmethod
+    def _optional_count_spin(tooltip: str) -> QtWidgets.QSpinBox:
+        """A count whose zero means "not set", so the field is left out."""
+
+        spin = QtWidgets.QSpinBox()
+        spin.setRange(0, 1_000_000)
+        spin.setSpecialValueText("not set")
+        spin.setToolTip(tooltip)
+        return spin
 
     @staticmethod
     def _seconds_spin(tooltip: str) -> QtWidgets.QDoubleSpinBox:
@@ -1451,6 +1528,12 @@ class DesignerWindow(QtWidgets.QMainWindow):
         self.marker_limit_spin.setValue(
             int(view.get("marker_limit", DEFAULT_MARKER_LIMIT))
         )
+        self.marker_events_edit.setText(", ".join(view.get("marker_events", ())))
+        self.marker_label_edit.setText(view.get("marker_label", ""))
+        self.trial_total_spin.setValue(int(view.get("trial_total") or 0))
+        self.block_total_spin.setValue(int(view.get("block_total") or 0))
+        self.trial_event_edit.setText(view.get("trial_event", ""))
+        self.trial_field_edit.setText(view.get("trial_field", ""))
         self.status_dot_check.setChecked(bool(view.get("status_dot", True)))
 
     def _view_channel_positions(self, stream: Document, view: Document) -> list[int]:
@@ -1659,6 +1742,18 @@ class DesignerWindow(QtWidgets.QMainWindow):
             "audio_muted": False if not self.audio_muted_check.isChecked() else None,
             "marker_seconds": self.marker_seconds_spin.value(),
             "marker_limit": self.marker_limit_spin.value(),
+            # Empty text fields and zero counts mean "use the default".
+            "marker_events": [
+                name.strip()
+                for name in self.marker_events_edit.text().split(",")
+                if name.strip()
+            ]
+            or None,
+            "marker_label": self.marker_label_edit.text().strip() or None,
+            "trial_total": self.trial_total_spin.value() or None,
+            "block_total": self.block_total_spin.value() or None,
+            "trial_event": self.trial_event_edit.text().strip() or None,
+            "trial_field": self.trial_field_edit.text().strip() or None,
             # The dot is on by default, so only its absence is worth saving.
             "status_dot": False if not self.status_dot_check.isChecked() else None,
         }

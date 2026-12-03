@@ -463,3 +463,54 @@ def test_fit_to_screen_button_evenly_fills_the_existing_window() -> None:
     assert layouts[1] == {"x": 0.4, "y": 0.0, "width": 0.6, "height": 1.0}
     assert window.custom_layout_check.isChecked()
     window.close()
+
+
+def test_designer_adds_a_progress_panel_fed_by_mock_trial_markers() -> None:
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = DesignerWindow(new_document())
+    window.show()
+
+    window.new_view_type.setCurrentText("progress")
+    window._add_view()
+    window.trial_total_spin.setValue(240)
+    window.block_total_spin.setValue(8)
+    window._refresh_preview()
+    application.processEvents()
+
+    view = window.document["streams"][0]["views"][-1]
+    assert view["type"] == "progress"
+    assert (view["trial_total"], view["block_total"]) == (240, 8)
+    assert "trial_event" not in view, "an empty field keeps the default"
+    form = window.view_arguments_form
+    assert form.isRowVisible(window.trial_total_spin)
+    assert not form.isRowVisible(window.marker_limit_spin)
+    panel = window.preview.panels[-1][0]
+    window.preview.refresh()
+    assert panel.headline.text().endswith("/ 240"), panel.headline.text()
+    window.close()
+
+
+def test_designer_saves_a_marker_event_filter_and_label() -> None:
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = DesignerWindow(new_document())
+    window.show()
+
+    window.new_view_type.setCurrentText("markers")
+    window._add_view()
+    window.marker_events_edit.setText("speech_trial, phrase_display")
+    window.marker_label_edit.setText("{trial_global} · {prompted_word}")
+    window._view_changed()
+    window._refresh_preview()
+    application.processEvents()
+
+    view = window.document["streams"][0]["views"][-1]
+    assert view["marker_events"] == ["speech_trial", "phrase_display"]
+    assert view["marker_label"] == "{trial_global} · {prompted_word}"
+    window._load_view_arguments(view)
+    assert window.marker_events_edit.text() == "speech_trial, phrase_display"
+    roll = window.preview.panels[-1][0]
+    window.preview.refresh()
+    texts = [text for _, _, text in roll.entries]
+    assert any(text.endswith("They swim") or "· They" in text for text in texts)
+    assert "phrase_display" in texts, "a marker without the label's fields reads its name"
+    window.close()

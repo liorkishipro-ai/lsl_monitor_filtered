@@ -162,6 +162,7 @@ Set the panel kind with a view's `type`.
 | `audio` | A level meter per selected channel, and playback of one of them through the sound card |
 | `alive` | A large green/red indicator with the age of the latest sample in LSL time |
 | `markers` | A rolling list of named events, newest first |
+| `progress` | Session progress read from JSON annotation markers: trial n / total, a bar, and the block, condition, and rest status |
 
 Trace lanes are individually normalized in `stacked` alignment, which keeps every
 selected signal visible even when their amplitudes differ. `overlay` draws them
@@ -183,6 +184,48 @@ raises the contrast.
 `markers` panels prefer real marker samples (string-format outlets); for a
 numeric stream they fall back to reading steps to a non-zero value on the
 selected trigger channel, so a hardware trigger line can be read as events.
+
+### JSON annotation markers
+
+Experiments that follow the
+[lsl-json-annotation-guide](https://github.com/NitzanLux/lsl-json-annotation-guide)
+send one JSON object per marker sample, with an `event_name`, a `phase`
+(`start` / `end`), the `hierarchy` of containers it sits in (session, block,
+condition, trial), and free `data`. Two view options read them.
+
+**One row per trial.** `marker_events` keeps only the `start` of the named
+events in a `markers` panel and hides everything else, so a trial that sends six
+markers takes one row. `marker_label` writes the row from the marker: any
+hierarchy level (`{block}`, `{condition}`), `data` field (`{trial_global}`,
+`{prompted_word}`), or `{event_name}`, `{event_id}`, `{phase}`. A field the
+marker lacks is dropped together with the separator before it, so a practice
+trial without `trial_global` reads just its word. Without `marker_events` the
+panel shows every marker as sent. Filtering changes only what the panel shows;
+the recording keeps every marker.
+
+```json
+{ "type": "markers", "marker_events": ["speech_trial"],
+  "marker_label": "{trial_global} · {condition} · {prompted_word}" }
+```
+
+**Session progress.** A `progress` panel finds the newest trial start
+(`trial_event`, default `speech_trial`) and shows `Trial 87 / 240` with a bar
+filling toward `trial_total`. The line under it reads
+`Block 3 / 8 · fast-hem · trial 27 / 30 in block`: the block number comes from
+the block id, the condition id is shown as sent, and the trials in the block are
+read from the `n_trials` field of the latest marker that carries it, such as a
+condition start. The session-wide number is the trial marker's `trial_field`
+data (default `trial_global`); trials in a block whose id is `practice` show as
+`Practice · trial n`. An open `rest_period` turns the bar amber and adds `REST`,
+and the end of `recording_session` reads `SESSION ENDED` (`SESSION ABORTED` when
+it was cancelled). The panel scans the marker history, not a time window, so a
+long rest keeps the last trial on screen. LSL does not replay old samples, so a
+monitor started mid-session shows `Waiting for first trial` until the next trial
+begins.
+
+```json
+{ "type": "progress", "trial_total": 240, "block_total": 8 }
+```
 
 ### Listening to a stream
 
@@ -326,6 +369,12 @@ apply everywhere.
 | `level_seconds` | `audio` | `0.4` | History each level meter integrates, `0.05`–`10` |
 | `marker_seconds` | `markers` | `history_seconds` | Rolling window length |
 | `marker_limit` | `markers` | `48` | Rows drawn; older events are counted only, `1`–`500` |
+| `marker_events` | `markers` | every marker | JSON annotation `event_name` values whose starts are shown, one row each; other markers are hidden |
+| `marker_label` | `markers` | `"{event_name} {event_id}"` | Row template for `marker_events`, see [JSON annotation markers](#json-annotation-markers) |
+| `trial_total` | `progress` | none | Trials in the session; the bar fills toward it |
+| `block_total` | `progress` | none | Blocks in the session, shown as `Block n / total` |
+| `trial_event` | `progress` | `"speech_trial"` | `event_name` of the marker that starts each trial |
+| `trial_field` | `progress` | `"trial_global"` | `data` field holding the session-wide trial number |
 
 `plane_2d` requires exactly two channels, either selected explicitly or by the
 stream having exactly two.
@@ -363,7 +412,7 @@ its title and resize it using the lower-right handle. Placement and size are
 stored as percentages, so the composition scales with the monitor window.
 Numeric percentage controls and a per-panel automatic-layout reset are also
 available. The designer supports traces, 2D planes, PSD plots, spectrograms,
-audio monitors, marker rolls, and active-state panels. Panel arguments appear
+audio monitors, marker rolls, session progress, and active-state panels. Panel arguments appear
 for the type that uses them, and the preview panels themselves stay live: the
 frequency range set inside a `psd` or `spectrogram` preview is written back to
 the configuration, and audio previews stay muted until asked otherwise.
