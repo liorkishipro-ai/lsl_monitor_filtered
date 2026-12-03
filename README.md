@@ -133,6 +133,23 @@ Each session writes its connection log to
 `log-files/monitor-<date>-<time>.log`, and the monitor prints the full path at
 startup. No `--log-file` flag is needed.
 
+### Running the voiceless_they monitor
+
+The voiceless_they task (pronoun + verb reading, facial sEMG) has its own
+configuration, `json/voiceless-they.monitor.json`:
+
+```powershell
+uv run lsl-monitor json/voiceless-they.monitor.json
+```
+
+It watches the task's five streams by name on whichever computer publishes
+them: `XtrodesEMG` (filtered traces and raw spectrum), `XtrodesIMU`,
+`Audio_Mic` (level meter, muted, and a 0–8 kHz spectrogram), `Video_Frames`,
+and `ExperimentAnnotations`. The markers drive a session progress bar
+(`Trial n / 240`, `Block n / 8`) and a trial list with one row per trial,
+written as `trial number · condition · prompted words`. If two computers publish
+the same stream name, the monitor asks which one to use at startup.
+
 ### Command reference
 
 ```text
