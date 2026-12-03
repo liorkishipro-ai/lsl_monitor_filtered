@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 
 import numpy as np
@@ -181,6 +182,112 @@ def make_mock_markers(
     )
 
 
+#: Seconds per mock annotated trial: fixation, then the word, each half of it.
+MOCK_TRIAL_PERIOD = 2.5
+
+#: Trials per mock block and blocks per mock session.
+MOCK_TRIALS_PER_BLOCK = 30
+MOCK_BLOCKS = 8
+
+MOCK_CONDITIONS = ("slow-a", "fast-a", "fast-b", "slow-b")
+
+MOCK_WORDS = ("They walk", "They read", "They sing", "They write", "They swim", "They cook")
+
+
+def _annotation(
+    name: str, event_id: str, phase: str, levels: list[tuple[str, str]], data: dict
+) -> str:
+    return json.dumps(
+        {
+            "schema_version": "0.1.0",
+            "event_name": name,
+            "event_id": event_id,
+            "phase": phase,
+            "hierarchy": [{"level": level, "id": node} for level, node in levels],
+            "data": data,
+        }
+    )
+
+
+def make_mock_annotations(now_lsl_time: float, marker_seconds: float) -> tuple[MarkerEvent, ...]:
+    """Create JSON annotation markers of a looping mock trial session.
+
+    Each trial sends its start with a word, then its word display, as an
+    experiment following the lsl-json-annotation-guide does. The start of the
+    current condition is included whatever its age, so a progress panel can
+    read how many trials the block holds.
+    """
+
+    session_trials = MOCK_TRIALS_PER_BLOCK * MOCK_BLOCKS
+    first = int(np.ceil((now_lsl_time - marker_seconds) / MOCK_TRIAL_PERIOD))
+    last = int(np.floor(now_lsl_time / MOCK_TRIAL_PERIOD))
+    events: list[MarkerEvent] = []
+
+    def location(step: int) -> tuple[int, int, int, list[tuple[str, str]]]:
+        trial_global = step % session_trials + 1
+        block = (trial_global - 1) // MOCK_TRIALS_PER_BLOCK + 1
+        in_block = (trial_global - 1) % MOCK_TRIALS_PER_BLOCK + 1
+        levels = [
+            ("session", "ses-1"),
+            ("block", f"block-{block:02d}"),
+            ("condition", MOCK_CONDITIONS[(block - 1) % len(MOCK_CONDITIONS)]),
+        ]
+        return trial_global, block, in_block, levels
+
+    def condition_start(step: int, levels: list[tuple[str, str]]) -> MarkerEvent:
+        return MarkerEvent(
+            step * MOCK_TRIAL_PERIOD,
+            0,
+            _annotation(
+                "condition", levels[2][1], "start", levels[:2],
+                {"n_trials": MOCK_TRIALS_PER_BLOCK},
+            ),
+        )
+
+    _, _, in_block, levels = location(last)
+    if last - in_block + 1 < first:
+        events.append(condition_start(last - in_block + 1, levels))
+    for step in range(first, last + 1):
+        trial_global, _, in_block, levels = location(step)
+        if in_block == 1:
+            events.append(condition_start(step, levels))
+        trial_id = f"trial-{in_block:03d}"
+        start = step * MOCK_TRIAL_PERIOD
+        word = MOCK_WORDS[step % len(MOCK_WORDS)]
+        events.append(
+            MarkerEvent(
+                start,
+                0,
+                _annotation(
+                    "speech_trial", trial_id, "start", levels,
+                    {"trial_global": trial_global, "prompted_word": word},
+                ),
+            )
+        )
+        if start + MOCK_TRIAL_PERIOD / 2 <= now_lsl_time:
+            events.append(
+                MarkerEvent(
+                    start + MOCK_TRIAL_PERIOD / 2,
+                    0,
+                    _annotation(
+                        "phrase_display", "phrase", "start",
+                        [*levels, ("trial", trial_id)], {},
+                    ),
+                )
+            )
+    events.sort(key=lambda event: event.lsl_time)
+    return tuple(events)
+
+
+def reads_annotations(stream: StreamConfig) -> bool:
+    """Whether a stream has a panel that reads JSON annotation markers."""
+
+    return any(
+        view.type == "progress" or (view.type == "markers" and view.marker_events)
+        for view in stream.views
+    )
+
+
 def make_mock_snapshot(
     stream: StreamConfig,
     now_lsl_time: float,
@@ -234,9 +341,13 @@ def make_mock_snapshot(
         nominal_srate=nominal_srate,
         last_sample_lsl_time=now_lsl_time,
         now_lsl_time=now_lsl_time,
-        markers=make_mock_markers(
-            len(stream.channels),
-            now_lsl_time,
-            max(history_seconds, marker_seconds or 0.0),
+        markers=(
+            make_mock_annotations(now_lsl_time, max(history_seconds, marker_seconds or 0.0))
+            if reads_annotations(stream)
+            else make_mock_markers(
+                len(stream.channels),
+                now_lsl_time,
+                max(history_seconds, marker_seconds or 0.0),
+            )
         ),
     )

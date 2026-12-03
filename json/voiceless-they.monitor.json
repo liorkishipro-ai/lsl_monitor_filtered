@@ -1,0 +1,371 @@
+{
+  "$schema": "../schemas/lsl-monitor.schema.json",
+  "window": {
+    "title": "voiceless-they-monitor",
+    "history_seconds": 12.0,
+    "refresh_hz": 20,
+    "columns": 5,
+    "inactive_after_seconds": 2,
+    "max_points_per_channel": 100000
+  },
+  "streams": [
+    {
+      "id": "EMG",
+      "match": {
+        "name": "XtrodesEMG",
+        "type": "EMG"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        },
+        {
+          "index": 3,
+          "label": "Channel 4",
+          "color": "#facc15"
+        },
+        {
+          "index": 4,
+          "label": "Channel 5",
+          "color": "#c084fc"
+        },
+        {
+          "index": 5,
+          "label": "Channel 6",
+          "color": "#fb923c"
+        },
+        {
+          "index": 6,
+          "label": "Channel 7",
+          "color": "#5eead4"
+        },
+        {
+          "index": 7,
+          "label": "Channel 8",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 8,
+          "label": "Channel 9",
+          "color": "#f472b6"
+        },
+        {
+          "index": 9,
+          "label": "Channel 10",
+          "color": "#facc15"
+        },
+        {
+          "index": 10,
+          "label": "Channel 11",
+          "color": "#c084fc"
+        },
+        {
+          "index": 11,
+          "label": "Channel 12",
+          "color": "#fb923c"
+        },
+        {
+          "index": 12,
+          "label": "Channel 13",
+          "color": "#5eead4"
+        },
+        {
+          "index": 13,
+          "label": "Channel 14",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 14,
+          "label": "Channel 15",
+          "color": "#f472b6"
+        },
+        {
+          "index": 15,
+          "label": "Channel 16",
+          "color": "#facc15"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.55,
+            "y": 0.0,
+            "width": 0.1125,
+            "height": 0.15
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.0,
+            "y": 0.0,
+            "width": 0.55,
+            "height": 1.0
+          },
+          "filtered": true
+        },
+        {
+          "type": "psd",
+          "title": "Power spectrum",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "fft_size": 1024,
+          "layout": {
+            "x": 0.775,
+            "y": 0.6,
+            "width": 0.225,
+            "height": 0.4
+          },
+          "filtered": false
+        }
+      ],
+      "filter": {
+        "notch_hz": [
+          50,
+          100,
+          150,
+          200
+        ],
+        "bandpass_hz": [
+          25,
+          249
+        ]
+      }
+    },
+    {
+      "id": "IMU",
+      "match": {
+        "name": "XtrodesIMU",
+        "type": "IMU"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        },
+        {
+          "index": 1,
+          "label": "Channel 2",
+          "color": "#60a5fa"
+        },
+        {
+          "index": 2,
+          "label": "Channel 3",
+          "color": "#f472b6"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.6625,
+            "y": 0.0,
+            "width": 0.1125,
+            "height": 0.15
+          }
+        },
+        {
+          "type": "traces",
+          "title": "Signal traces",
+          "channels": [
+            0,
+            1,
+            2
+          ],
+          "alignment": "stacked",
+          "layout": {
+            "x": 0.55,
+            "y": 0.15,
+            "width": 0.45,
+            "height": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "id": "video_frames",
+      "match": {
+        "name": "Video_Frames",
+        "type": "videostream"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.775,
+            "y": 0.0,
+            "width": 0.1125,
+            "height": 0.15
+          }
+        }
+      ]
+    },
+    {
+      "id": "audio_mic",
+      "match": {
+        "name": "Audio_Mic",
+        "type": "Audio"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Mic",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "alive",
+          "title": "Stream health",
+          "layout": {
+            "x": 0.8875,
+            "y": 0.0,
+            "width": 0.1125,
+            "height": 0.15
+          }
+        },
+        {
+          "type": "audio",
+          "title": "Mic level",
+          "channels": [
+            0
+          ],
+          "audio_muted": true,
+          "layout": {
+            "x": 0.55,
+            "y": 0.35,
+            "width": 0.18,
+            "height": 0.25
+          }
+        },
+        {
+          "type": "spectrogram",
+          "title": "Mic spectrogram",
+          "channels": [
+            0
+          ],
+          "fft_size": 1024,
+          "frequency_range": [
+            0,
+            8000
+          ],
+          "colormap": "magma",
+          "layout": {
+            "x": 0.73,
+            "y": 0.35,
+            "width": 0.27,
+            "height": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "id": "experiment_annotations",
+      "match": {
+        "name": "ExperimentAnnotations",
+        "type": "Markers"
+      },
+      "channels": [
+        {
+          "index": 0,
+          "label": "Channel 1",
+          "color": "#5eead4"
+        }
+      ],
+      "views": [
+        {
+          "type": "progress",
+          "title": "Session progress",
+          "channels": [
+            0
+          ],
+          "trial_total": 240,
+          "block_total": 8,
+          "layout": {
+            "x": 0.55,
+            "y": 0.6,
+            "width": 0.225,
+            "height": 0.13
+          }
+        },
+        {
+          "type": "markers",
+          "title": "Trials",
+          "channels": [
+            0
+          ],
+          "marker_events": [
+            "speech_trial"
+          ],
+          "marker_label": "{trial_global} · {condition} · {prompted_word}",
+          "layout": {
+            "x": 0.55,
+            "y": 0.73,
+            "width": 0.225,
+            "height": 0.27
+          }
+        }
+      ]
+    }
+  ]
+}

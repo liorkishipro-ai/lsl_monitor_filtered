@@ -14,6 +14,7 @@ dependencies = [
   "pylsl>=1.16",
   "pyqtgraph>=0.13.7",
   "PySide6>=6.7,<6.8",
+  "scipy>=1.15.3",
 ]
 
 [dependency-groups]

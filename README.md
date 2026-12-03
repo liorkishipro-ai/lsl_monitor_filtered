@@ -103,6 +103,53 @@ keeps searching and connects when they appear. A stream turns green only after
 samples arrive within `inactive_after_seconds` — merely discovering an outlet is
 not enough.
 
+### Running the Emotions lab monitor
+
+The Emotions configuration with EMG filtering lives on the `feat/emg-filtering`
+branch of the `lsl_monitor_filtered` fork. On a lab machine with a clone of this
+repository, get the branch once:
+
+```powershell
+git fetch https://github.com/liorkishipro-ai/lsl_monitor_filtered.git feat/emg-filtering
+git switch -c feat/emg-filtering FETCH_HEAD
+uv sync
+```
+
+To update it later:
+
+```powershell
+git switch feat/emg-filtering
+git pull https://github.com/liorkishipro-ai/lsl_monitor_filtered.git feat/emg-filtering
+uv sync
+```
+
+To start the monitor from the repository root:
+
+```powershell
+uv run lsl-monitor json/emotions-monitor.monitor.json
+```
+
+Each session writes its connection log to
+`log-files/monitor-<date>-<time>.log`, and the monitor prints the full path at
+startup. No `--log-file` flag is needed.
+
+### Running the voiceless_they monitor
+
+The voiceless_they task (pronoun + verb reading, facial sEMG) has its own
+configuration, `json/voiceless-they.monitor.json`:
+
+```powershell
+uv run lsl-monitor json/voiceless-they.monitor.json
+```
+
+It watches the task's five streams by name on whichever computer publishes
+them: `XtrodesEMG` (filtered traces and raw spectrum), `XtrodesIMU`,
+`Audio_Mic` (level meter, muted, and a 0–8 kHz spectrogram), `Video_Frames`,
+and `ExperimentAnnotations`. The markers drive a session progress bar
+(`Trial n / 240`, `Block n / 8`) and a trial list with one row per trial,
+written as `trial number · condition · prompted words`. If two computers publish
+the same stream name, the monitor asks which one to use at startup.
+
 ### Command reference
 
 ```text
@@ -114,7 +161,7 @@ lsl-monitor [config] [--validate] [--designer] [--log-file PATH]
 | `config` | Path to a monitor JSON file. Defaults to `json/example.monitor.json` |
 | `--validate` | Validate and report, then exit without starting the GUI |
 | `--designer` | Open the visual designer instead of monitoring; `config` preloads a file to edit |
-| `--log-file` | Also append timestamped connect, disconnect and retry events to this file (they always go to stderr) |
+| `--log-file` | Where to append timestamped connect, disconnect and retry events (they also go to stderr). Every monitoring session writes a log: by default `log-files/monitor-<date>-<time>.log` in the project folder. A relative name is placed in `log-files/`; an absolute path is used as given |
 
 Exit code `2` means the configuration failed to load or validate; the reason is
 printed to stderr.
@@ -132,6 +179,7 @@ Set the panel kind with a view's `type`.
 | `audio` | A level meter per selected channel, and playback of one of them through the sound card |
 | `alive` | A large green/red indicator with the age of the latest sample in LSL time |
 | `markers` | A rolling list of named events, newest first |
+| `progress` | Session progress read from JSON annotation markers: trial n / total, a bar, and the block, condition, and rest status |
 
 Trace lanes are individually normalized in `stacked` alignment, which keeps every
 selected signal visible even when their amplitudes differ. `overlay` draws them
@@ -153,6 +201,48 @@ raises the contrast.
 `markers` panels prefer real marker samples (string-format outlets); for a
 numeric stream they fall back to reading steps to a non-zero value on the
 selected trigger channel, so a hardware trigger line can be read as events.
+
+### JSON annotation markers
+
+Experiments that follow the
+[lsl-json-annotation-guide](https://github.com/NitzanLux/lsl-json-annotation-guide)
+send one JSON object per marker sample, with an `event_name`, a `phase`
+(`start` / `end`), the `hierarchy` of containers it sits in (session, block,
+condition, trial), and free `data`. Two view options read them.
+
+**One row per trial.** `marker_events` keeps only the `start` of the named
+events in a `markers` panel and hides everything else, so a trial that sends six
+markers takes one row. `marker_label` writes the row from the marker: any
+hierarchy level (`{block}`, `{condition}`), `data` field (`{trial_global}`,
+`{prompted_word}`), or `{event_name}`, `{event_id}`, `{phase}`. A field the
+marker lacks is dropped together with the separator before it, so a practice
+trial without `trial_global` reads just its word. Without `marker_events` the
+panel shows every marker as sent. Filtering changes only what the panel shows;
+the recording keeps every marker.
+
+```json
+{ "type": "markers", "marker_events": ["speech_trial"],
+  "marker_label": "{trial_global} · {condition} · {prompted_word}" }
+```
+
+**Session progress.** A `progress` panel finds the newest trial start
+(`trial_event`, default `speech_trial`) and shows `Trial 87 / 240` with a bar
+filling toward `trial_total`. The line under it reads
+`Block 3 / 8 · fast-hem · trial 27 / 30 in block`: the block number comes from
+the block id, the condition id is shown as sent, and the trials in the block are
+read from the `n_trials` field of the latest marker that carries it, such as a
+condition start. The session-wide number is the trial marker's `trial_field`
+data (default `trial_global`); trials in a block whose id is `practice` show as
+`Practice · trial n`. An open `rest_period` turns the bar amber and adds `REST`,
+and the end of `recording_session` reads `SESSION ENDED` (`SESSION ABORTED` when
+it was cancelled). The panel scans the marker history, not a time window, so a
+long rest keeps the last trial on screen. LSL does not replay old samples, so a
+monitor started mid-session shows `Waiting for first trial` until the next trial
+begins.
+
+```json
+{ "type": "progress", "trial_total": 240, "block_total": 8 }
+```
 
 ### Listening to a stream
 
@@ -226,7 +316,7 @@ time-corrected sample timestamp, not wall-clock arrival time.
 
 ### `streams[]`
 
-Each stream requires `id`, `match`, `channels`, and `views`.
+Each stream requires `id`, `match`, `channels`, and `views`; `filter` is optional.
 
 - **`id`** — an internal dashboard identifier shown in every panel header. It
   must be unique within the file and must start with a letter, but it does not
@@ -249,6 +339,27 @@ Each stream requires `id`, `match`, `channels`, and `views`.
   displayed name, and `color` is a `#rrggbb` hex string. This array's order is
   the default draw order for every panel of the stream.
 - **`views`** — the panels for this stream, at least one.
+- **`filter`** — optional causal IIR filtering of every selected channel, applied
+  as samples arrive. The raw samples are kept too, and each panel chooses which
+  it draws (see `filtered` below).
+
+  | Field | Default | Meaning |
+  | --- | --- | --- |
+  | `notch_hz` | none | Notch centre frequencies in Hz, e.g. mains and its harmonics |
+  | `notch_q` | `30` | Notch quality factor; the -3 dB width is the centre frequency / Q |
+  | `bandpass_hz` | none | Butterworth band-pass `[low, high]` in Hz |
+  | `bandpass_order` | `4` | Butterworth order, `1`–`8` |
+
+  ```json
+  "filter": { "notch_hz": [50, 100, 150, 200], "bandpass_hz": [25, 249] }
+  ```
+
+  The filter is designed when the stream connects, from its nominal rate. Every
+  frequency must be below half that rate (249 Hz needs at least 500 Hz). If it is
+  not, or the stream has no regular rate, the panels show raw samples and the
+  stream status reads `FILTER OFF` with the reason. Filtered panels are tagged
+  `· filtered` (or `· raw`) next to the stream name. A missing (NaN) sample stays
+  missing in the filtered output without disturbing the samples after it.
 
 ### `views[]`
 
@@ -262,6 +373,7 @@ apply everywhere.
 | `channels` | all | every selected channel | Subset to draw, by raw index, metadata name, or display label. Also sets this panel's draw order |
 | `status_dot` | all | `true` | Show the green/red activity dot in the title row |
 | `layout` | all | auto grid | Responsive rectangle, see below |
+| `filtered` | all sample panels | `true`; `false` for `psd` and `spectrogram` | Draw the stream's filtered samples. Ignored when the stream has no `filter` |
 | `alignment` | `traces` | `"stacked"` | `stacked` (per-lane normalized) or `overlay` (raw units) |
 | `fft_size` | `psd`, `spectrogram` | `1024` | FFT window length, `16`–`1048576` |
 | `frequency_range` | `psd`, `spectrogram` | full band | `[low, high]` in Hz; `high` must exceed `low` |
@@ -274,6 +386,12 @@ apply everywhere.
 | `level_seconds` | `audio` | `0.4` | History each level meter integrates, `0.05`–`10` |
 | `marker_seconds` | `markers` | `history_seconds` | Rolling window length |
 | `marker_limit` | `markers` | `48` | Rows drawn; older events are counted only, `1`–`500` |
+| `marker_events` | `markers` | every marker | JSON annotation `event_name` values whose starts are shown, one row each; other markers are hidden |
+| `marker_label` | `markers` | `"{event_name} {event_id}"` | Row template for `marker_events`, see [JSON annotation markers](#json-annotation-markers) |
+| `trial_total` | `progress` | none | Trials in the session; the bar fills toward it |
+| `block_total` | `progress` | none | Blocks in the session, shown as `Block n / total` |
+| `trial_event` | `progress` | `"speech_trial"` | `event_name` of the marker that starts each trial |
+| `trial_field` | `progress` | `"trial_global"` | `data` field holding the session-wide trial number |
 
 `plane_2d` requires exactly two channels, either selected explicitly or by the
 stream having exactly two.
@@ -311,7 +429,7 @@ its title and resize it using the lower-right handle. Placement and size are
 stored as percentages, so the composition scales with the monitor window.
 Numeric percentage controls and a per-panel automatic-layout reset are also
 available. The designer supports traces, 2D planes, PSD plots, spectrograms,
-audio monitors, marker rolls, and active-state panels. Panel arguments appear
+audio monitors, marker rolls, session progress, and active-state panels. Panel arguments appear
 for the type that uses them, and the preview panels themselves stay live: the
 frequency range set inside a `psd` or `spectrogram` preview is written back to
 the configuration, and audio previews stay muted until asked otherwise.
@@ -394,8 +512,8 @@ names the JSON path that failed.
 reconnects on its own: a stream that was delivering is retried at once, a
 regular-rate stream silent for `max(5, 3 × inactive_after_seconds)` seconds is
 treated as a dead link and reopened, and an outlet that cannot be opened is
-retried within 5 s. Start the monitor with `--log-file monitor.log` so a lab
-session leaves a record of every drop and its LSL error.
+retried within 5 s. Every session's log in `log-files/` records each drop and
+its LSL error.
 
 **A stream flickers red.** `inactive_after_seconds` is shorter than the real gap
 between samples. Raise it for slow or bursty streams, such as low-rate cameras

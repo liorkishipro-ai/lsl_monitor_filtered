@@ -9,6 +9,14 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from lsl_monitor.annotations import (
+    DEFAULT_MARKER_LABEL,
+    SessionProgress,
+    format_label,
+    matches_events,
+    parse_annotation,
+    session_progress,
+)
 from lsl_monitor.audio import (
     SILENCE_DECIBELS,
     AudioOutput,
@@ -168,17 +176,41 @@ def _derived_markers(
 
 
 def marker_entries(
-    snapshot: StreamSnapshot, positions: list[int], seconds: float
+    snapshot: StreamSnapshot,
+    positions: list[int],
+    seconds: float,
+    events: tuple[str, ...] = (),
+    label: str | None = None,
 ) -> list[tuple[float, int, str]]:
     """Return `(age, channel position, text)` markers inside the rolling window.
 
     Marker samples reported by the stream win; numeric streams fall back to
     derived trigger steps so a trigger channel is readable as events too.
+
+    `events` keeps only the starts of JSON annotation markers with those event
+    names, each written as `label` fills it from the marker; any other marker is
+    left out. Without `events` every marker is shown as sent.
     """
 
     start = snapshot.now_lsl_time - seconds
     selected = set(positions)
-    if snapshot.markers:
+    if events:
+        template = label or DEFAULT_MARKER_LABEL
+        entries = []
+        for event in snapshot.markers:
+            if event.position not in selected or event.lsl_time < start:
+                continue
+            annotation = parse_annotation(event.text)
+            if annotation is None or not matches_events(annotation, events):
+                continue
+            entries.append(
+                (
+                    snapshot.now_lsl_time - event.lsl_time,
+                    event.position,
+                    format_label(template, annotation),
+                )
+            )
+    elif snapshot.markers:
         entries = [
             (snapshot.now_lsl_time - event.lsl_time, event.position, event.text)
             for event in snapshot.markers
@@ -1031,7 +1063,13 @@ class MarkerPanel(PlotPanel):
         return f"{snapshot.channel_labels[position]} · {text}"
 
     def render_snapshot(self, snapshot: StreamSnapshot) -> None:
-        self.entries = marker_entries(snapshot, self.positions, self.marker_seconds)
+        self.entries = marker_entries(
+            snapshot,
+            self.positions,
+            self.marker_seconds,
+            self.view.marker_events,
+            self.view.marker_label,
+        )
         self.plot.setYRange(0.0, self.marker_seconds, padding=0)
         visible = self.entries[: self.limit]
         self._ensure_texts(len(visible))
@@ -1053,12 +1091,125 @@ class MarkerPanel(PlotPanel):
 
     def _summary_text(self) -> str:
         window = f"last {self.marker_seconds:g} s"
+        noun = "events" if self.view.marker_events else "markers"
         if not self.entries:
-            return f"No markers in the {window}"
+            return f"No {noun} in the {window}"
         latest = self.entries[0][0]
         hidden = max(0, len(self.entries) - self.limit)
-        text = f"{len(self.entries)} markers in the {window} · newest {latest:.2f} s ago"
+        text = f"{len(self.entries)} {noun} in the {window} · newest {latest:.2f} s ago"
         return f"{text} · {hidden} older hidden" if hidden else text
+
+
+#: Progress bar colors by session status.
+PROGRESS_COLORS = {
+    "running": "#14b8a6",
+    "rest": "#f59e0b",
+    "ended": "#22c55e",
+    "aborted": "#ef4444",
+    "waiting": "#475569",
+}
+
+
+def progress_headline(progress: SessionProgress, trial_total: int | None) -> str:
+    """The panel's large line: the session-wide trial count."""
+
+    if progress.trial_in_block is None:
+        if progress.status in ("ended", "aborted"):
+            return "Session ended" if progress.status == "ended" else "Session aborted"
+        return "Waiting for first trial"
+    if progress.practice:
+        return f"Practice · trial {progress.trial_in_block}"
+    if progress.trial_number is None:
+        return f"Trial {progress.trial_in_block}"
+    total = f" / {trial_total}" if trial_total else ""
+    return f"Trial {progress.trial_number}{total}"
+
+
+def progress_details(progress: SessionProgress, block_total: int | None) -> str:
+    """The panel's small line: block, condition, trial in block, and status."""
+
+    parts: list[str] = []
+    if progress.block_number is not None:
+        total = f" / {block_total}" if block_total else ""
+        parts.append(f"Block {progress.block_number}{total}")
+    if progress.condition_id:
+        parts.append(progress.condition_id)
+    if progress.trial_in_block is not None and not progress.practice:
+        total = f" / {progress.trials_in_block}" if progress.trials_in_block else ""
+        parts.append(f"trial {progress.trial_in_block}{total} in block")
+    status = {
+        "rest": "REST",
+        "ended": "SESSION ENDED",
+        "aborted": "SESSION ABORTED",
+    }.get(progress.status)
+    if status and progress.trial_in_block is not None:
+        parts.append(status)
+    return " · ".join(parts) or "No trial markers received yet"
+
+
+def progress_fraction(progress: SessionProgress, trial_total: int | None) -> float:
+    """How full the bar is: session trials when a total is known, else the block."""
+
+    if progress.status == "ended":
+        return 1.0
+    if trial_total and progress.trial_number is not None:
+        return min(1.0, progress.trial_number / trial_total)
+    if progress.trials_in_block and progress.trial_in_block is not None:
+        return min(1.0, progress.trial_in_block / progress.trials_in_block)
+    return 0.0
+
+
+class ProgressPanel(MonitorPanel):
+    """Session progress read from JSON annotation markers: trial n / total."""
+
+    STEPS = 1000
+
+    def __init__(self, title: str, view: ViewConfig, positions: list[int]) -> None:
+        super().__init__(title, view.status_dot)
+        self.view = view
+        self.positions = positions
+        self.progress = SessionProgress()
+        self.headline = QtWidgets.QLabel("Waiting for first trial")
+        font = QtGui.QFont()
+        font.setPointSize(18)
+        font.setBold(True)
+        self.headline.setFont(font)
+        self.headline.setStyleSheet(f"color: {FOREGROUND};")
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, self.STEPS)
+        self.bar.setTextVisible(False)
+        self.bar.setMinimumHeight(14)
+        self.details = QtWidgets.QLabel("No trial markers received yet")
+        self.details.setWordWrap(True)
+        self.details.setStyleSheet(f"color: {MUTED};")
+        self.layout.addWidget(self.headline)
+        self.layout.addWidget(self.bar)
+        self.layout.addWidget(self.details)
+        self.layout.addStretch(1)
+        self._color = ""
+        self._set_color(PROGRESS_COLORS["waiting"])
+
+    def _set_color(self, color: str) -> None:
+        if color == self._color:
+            return
+        self._color = color
+        self.bar.setStyleSheet(
+            f"QProgressBar {{ background: {BACKGROUND}; border: none; border-radius: 6px; }}"
+            f"QProgressBar::chunk {{ background: {color}; border-radius: 6px; }}"
+        )
+
+    def render_snapshot(self, snapshot: StreamSnapshot) -> None:
+        self.progress = session_progress(
+            snapshot.markers,
+            self.positions,
+            self.view.trial_event,
+            self.view.trial_field,
+        )
+        self.headline.setText(progress_headline(self.progress, self.view.trial_total))
+        self.details.setText(progress_details(self.progress, self.view.block_total))
+        fraction = progress_fraction(self.progress, self.view.trial_total)
+        self.bar.setValue(round(fraction * self.STEPS))
+        self._set_color(PROGRESS_COLORS.get(self.progress.status, PROGRESS_COLORS["waiting"]))
 
 
 class AlivePanel(MonitorPanel):
@@ -1148,4 +1299,6 @@ def _build_panel(
         return AudioPanel(title, view, positions)
     if view.type == "markers":
         return MarkerPanel(title, view, positions, view.marker_window(history_seconds))
+    if view.type == "progress":
+        return ProgressPanel(title, view, positions)
     return AlivePanel(title, view)
